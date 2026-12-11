@@ -19,6 +19,7 @@ import {
   collection, addDoc, deleteDoc
 } from 'firebase/firestore';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { App as CapApp } from '@capacitor/app';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
 
 defineCustomElements(window);
@@ -819,6 +820,33 @@ export default function App() {
     localStorage.setItem('byabudet_lastViewed', JSON.stringify(lastViewed));
   }, [lastViewed]);
 
+  // Hardware Back Button Handler for Android
+  const stateRef = useRef({ lightboxImage, activeChatId, showNewRequestForm, activeTab });
+  useEffect(() => {
+    stateRef.current = { lightboxImage, activeChatId, showNewRequestForm, activeTab };
+  }, [lightboxImage, activeChatId, showNewRequestForm, activeTab]);
+
+  useEffect(() => {
+    let listener = CapApp.addListener('backButton', () => {
+      const state = stateRef.current;
+      if (state.lightboxImage) {
+        setLightboxImage(null);
+      } else if (state.activeChatId) {
+        setActiveChatId(null);
+      } else if (state.showNewRequestForm) {
+        setShowNewRequestForm(false);
+      } else if (state.activeTab !== 'feed') {
+        setActiveTab('feed');
+      } else {
+        CapApp.exitApp();
+      }
+    });
+
+    return () => {
+      listener.then(h => h.remove());
+    };
+  }, []);
+
   useEffect(() => {
     if (activeChatId) {
       setLastViewed(prev => ({ ...prev, [activeChatId]: Date.now() }));
@@ -1101,8 +1129,8 @@ export default function App() {
 
         <header className="bg-white border-b border-slate-200 px-5 py-4 flex justify-between items-center sticky top-0 z-40 shadow-sm">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-to-br from-teal-400 to-emerald-500 rounded-xl flex items-center justify-center shadow-md shadow-teal-200 text-white">
-              <HeartHandshake size={20} />
+            <div className="w-11 h-11 flex items-center justify-center">
+              <img src="/logo.png" alt="ByaBudet Logo" className="w-full h-full object-contain drop-shadow-sm" />
             </div>
             <div>
               <h1 className="text-xl font-black text-slate-800 tracking-tight leading-none">ByaBudet</h1>
