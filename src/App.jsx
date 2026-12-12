@@ -241,7 +241,7 @@ const RequestCard = ({
   const neededByLabel = neededByObj ? (isSv ? neededByObj.sv : neededByObj.en) : req.neededBy;
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 mb-4 hover:shadow-md transition-all duration-200 relative overflow-hidden">
+    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 hover:shadow-md transition-all duration-200 relative overflow-hidden flex flex-col h-full">
       <div className="flex justify-between items-start mb-4">
         <div className="flex items-center gap-3">
           <div 
@@ -360,7 +360,7 @@ const RequestCard = ({
         "{req.items}"
       </div>
 
-      <div className="border-t border-slate-100 pt-4 flex flex-wrap gap-2">
+      <div className="border-t border-slate-100 pt-4 mt-auto flex flex-wrap gap-2">
         {!isMyRequest && req.status === 'pending' && (
           <button onClick={() => onAccept(req.id)} className="w-full bg-teal-600 text-white px-4 py-3 rounded-xl text-sm font-bold hover:bg-teal-700 transition-colors shadow-sm flex justify-center items-center gap-2">
             <HeartHandshake size={18} /> {isSv ? 'Jag kan hjälpa med detta' : 'I can help with this'}
@@ -518,7 +518,7 @@ const ChatView = ({ req, chatMessages, user, onBack, onSend, onPhotoClick, lang 
   const otherPersonName = isMyRequest ? req.driverName : req.requesterName;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-140px)] bg-slate-50 -mx-4 -mt-4 sm:rounded-2xl sm:overflow-hidden sm:border sm:border-slate-200 sm:h-[600px]">
+    <div className="flex flex-col h-[calc(100vh-140px)] bg-slate-50 -mx-4 -mt-4 lg:mx-auto lg:mt-0 lg:w-full lg:max-w-4xl lg:rounded-2xl lg:overflow-hidden lg:border lg:border-slate-200 lg:shadow-sm lg:h-[calc(100vh-132px)]">
       <div className="bg-white px-4 py-3 border-b border-slate-200 flex items-center justify-between sticky top-0 z-10 shadow-sm">
         <div className="flex items-center">
           <button onClick={onBack} className="p-2 -ml-2 mr-2 text-slate-500 hover:bg-slate-100 rounded-full transition-colors">
@@ -1600,138 +1600,244 @@ export default function App() {
     });
   }
 
-  return (
-    <div className="min-h-screen bg-slate-100 font-sans text-slate-900 sm:py-8 flex justify-center">
-      <div className="w-full max-w-md bg-slate-50 min-h-screen sm:min-h-[800px] sm:rounded-[2.5rem] sm:shadow-2xl sm:shadow-slate-300/50 sm:border-[8px] sm:border-white relative overflow-hidden flex flex-col">
-        
-        {/* 3. The Notification Toast UI */}
-        {notification && (
-          <button 
-            key={notification.id}
-            onClick={() => { openChat(notification.reqId); setNotification(null); }}
-            className="absolute top-20 left-1/2 -translate-x-1/2 bg-teal-600 text-white px-5 py-2.5 rounded-full shadow-lg z-50 animate-in slide-in-from-top-4 fade-in duration-300 flex items-center gap-2 cursor-pointer border border-teal-500 hover:bg-teal-700 transition-colors whitespace-nowrap"
-          >
-            <Bell size={16} className="animate-pulse" />
-            <span className="text-sm font-bold">Message from {notification.title}</span>
-          </button>
-        )}
+  const totalHelpedCount = requests.filter(r => r.status === 'delivered').length;
+  const hasAnyUnread = [...myRequestsList, ...myDeliveriesList].some(r => hasUnreadMsg(r.id));
 
-        <header className="bg-white border-b border-slate-200 px-5 py-4 flex justify-between items-center sticky top-0 z-40 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 flex items-center justify-center">
+  const desktopSectionTitle =
+    activeTab === 'feed'
+      ? feedSection === 'trips'
+        ? (isSv ? 'Grannar som kör snart' : 'Neighbors Driving Soon')
+        : (isSv ? 'Grannar som behöver hjälp' : 'Favors Needed Nearby')
+      : activeTab === 'my_requests'
+      ? (isSv ? 'Mina önskemål' : 'My Requests')
+      : activeTab === 'my_tasks'
+      ? (isSv ? 'Mina leveranser' : 'My Deliveries')
+      : (isSv ? 'Meddelanden' : 'Messages');
+
+  const navigateTab = (tab) => {
+    setActiveTab(tab);
+    setShowNewRequestForm(false);
+    setShowNewTripForm(false);
+    setRequestPrefill(null);
+    setActiveChatId(null);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 flex flex-col">
+      {/* Notification Toast UI */}
+      {notification && (
+        <button 
+          key={notification.id}
+          onClick={() => { openChat(notification.reqId); setNotification(null); }}
+          className="fixed top-20 left-1/2 -translate-x-1/2 bg-teal-600 text-white px-5 py-2.5 rounded-full shadow-lg z-50 animate-in slide-in-from-top-4 fade-in duration-300 flex items-center gap-2 cursor-pointer border border-teal-500 hover:bg-teal-700 transition-colors whitespace-nowrap"
+        >
+          <Bell size={16} className="animate-pulse" />
+          <span className="text-sm font-bold">
+            {isSv ? 'Meddelande från' : 'Message from'} {notification.title}
+          </span>
+        </button>
+      )}
+
+      {/* Full-Width Sticky Header (Landing Page style on desktop, compact app header on phone) */}
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex justify-between items-center gap-4">
+          <button
+            type="button"
+            onClick={() => navigateTab('feed')}
+            className="flex items-center gap-3 text-left group"
+          >
+            <div className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center flex-shrink-0">
               <img src="/logo.png" alt="ByaBudet Logo" className="w-full h-full object-contain drop-shadow-sm" />
             </div>
             <div>
-              <h1 className="text-xl font-black text-slate-800 tracking-tight leading-none">ByaBudet</h1>
-              <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider mt-1 flex items-center gap-1">
-                Neighbor to Neighbor
+              <h1 className="text-lg sm:text-xl font-black text-slate-800 tracking-tight leading-none group-hover:text-teal-700 transition-colors">
+                ByaBudet
+              </h1>
+              <p className="text-[10px] text-teal-600 font-bold uppercase tracking-wider mt-1">
+                {isSv ? 'Granne till granne' : 'Neighbor to Neighbor'}
               </p>
             </div>
-          </div>
-          <div className="flex items-center gap-2.5">
-             <button
-               type="button"
-               onClick={toggleLang}
-               className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-600 hover:text-teal-700 text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 transition-colors"
-               title={isSv ? 'Switch to English' : 'Byt till Svenska'}
-             >
-               <Globe size={12} /> {lang.toUpperCase()}
-             </button>
-             <button onClick={handleLogout} className="text-slate-400 hover:text-slate-600 transition-colors" title={isSv ? 'Logga ut' : 'Log Out'}>
-               <LogOut size={18} />
-             </button>
-             <button onClick={() => {setActiveTab('profile'); setShowNewRequestForm(false); setShowNewTripForm(false); setActiveChatId(null);}} className="h-9 w-9 bg-slate-100 rounded-full overflow-hidden border border-slate-200 flex items-center justify-center hover:ring-2 hover:ring-teal-500 transition-all cursor-pointer">
-               {userData?.photoUrl ? (
-                 <img src={userData.photoUrl} alt="Profile" className="w-full h-full object-cover" />
-               ) : (
-                 <User size={16} className="text-slate-400" />
-               )}
-             </button>
-          </div>
-        </header>
+          </button>
 
-        {!activeChatId && activeTab !== 'profile' && (
-          <div className="bg-white px-4 pt-4 border-b border-slate-200 shadow-sm z-30 overflow-x-auto hide-scrollbar">
-            <div className="flex gap-5 min-w-max">
-              <button onClick={() => {setActiveTab('feed'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'feed' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                {isSv ? 'Översikt' : 'Dashboard'}
-              </button>
-              <button onClick={() => {setActiveTab('my_requests'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_requests' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                {isSv ? 'Mina önskemål' : 'My Requests'}
-              </button>
-              <button onClick={() => {setActiveTab('my_tasks'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_tasks' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                {isSv ? 'Leveranser' : 'Deliveries'}
-              </button>
-              <button onClick={() => {setActiveTab('messages'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`relative pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'messages' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                {isSv ? 'Meddelanden' : 'Messages'}
-                {([...myRequestsList, ...myDeliveriesList].some(r => hasUnreadMsg(r.id))) && <span className="absolute top-0 -right-2 h-2 w-2 rounded-full bg-red-500"></span>}
-              </button>
-            </div>
-          </div>
-        )}
+          {/* Desktop Inline Navigation */}
+          <nav className="hidden lg:flex items-center gap-1 bg-slate-100/80 p-1 rounded-2xl border border-slate-200/60">
+            <button
+              type="button"
+              onClick={() => navigateTab('feed')}
+              className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                activeTab === 'feed' && !activeChatId
+                  ? 'bg-white text-teal-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {isSv ? 'Översikt' : 'Dashboard'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('my_requests')}
+              className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                activeTab === 'my_requests' && !activeChatId
+                  ? 'bg-white text-teal-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {isSv ? 'Mina önskemål' : 'My Requests'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('my_tasks')}
+              className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                activeTab === 'my_tasks' && !activeChatId
+                  ? 'bg-white text-teal-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {isSv ? 'Leveranser' : 'Deliveries'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('messages')}
+              className={`relative px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                (activeTab === 'messages' || activeChatId)
+                  ? 'bg-white text-teal-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {isSv ? 'Meddelanden' : 'Messages'}
+              {hasAnyUnread && (
+                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500"></span>
+              )}
+            </button>
+          </nav>
 
-        {!activeChatId && activeTab === 'feed' && !showNewRequestForm && !showNewTripForm && (
-          <div className="bg-white px-4 py-3 border-b border-slate-200 z-20 space-y-3">
-            <div className="flex bg-slate-100 p-1 rounded-xl">
-              <button
-                onClick={() => setFeedSection('requests')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'requests' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-              >
-                <HeartHandshake size={14} /> {isSv ? 'Behöver hjälp' : 'Favors Needed'}
-              </button>
-              <button
-                onClick={() => setFeedSection('trips')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'trips' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-              >
-                <Car size={14} /> {isSv ? 'Grannar som kör' : 'Neighbors Driving'}
-                {activeTripsList.length > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 bg-emerald-100 text-emerald-700 rounded-full text-[10px]">
-                    {activeTripsList.length}
-                  </span>
+          {/* Right Controls */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-600 hover:text-teal-700 text-xs font-extrabold uppercase tracking-wider flex items-center gap-1 transition-colors"
+              title={isSv ? 'Switch to English' : 'Byt till Svenska'}
+            >
+              <Globe size={13} /> {isSv ? 'EN' : 'SV'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors"
+              title={isSv ? 'Logga ut' : 'Log Out'}
+            >
+              <LogOut size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('profile')}
+              className={`flex items-center gap-2 p-1 md:pr-3 rounded-full border transition-all cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'border-teal-500 bg-teal-50 ring-2 ring-teal-200'
+                  : 'border-slate-200 bg-slate-50 hover:border-teal-300'
+              }`}
+            >
+              <div className="h-8 w-8 bg-slate-100 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0">
+                {userData?.photoUrl ? (
+                  <img src={userData.photoUrl} alt="Profile" className="w-full h-full object-cover" />
+                ) : (
+                  <User size={16} className="text-slate-400" />
                 )}
-              </button>
-            </div>
-
-            <div className="flex bg-slate-100 p-1 rounded-xl">
-              <button 
-                onClick={() => setViewMode('route')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'route' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-              >
-                <Route size={14} /> {isSv ? 'Min rutt' : 'My Route'}
-              </button>
-              <button 
-                onClick={() => setViewMode('all')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-              >
-                <MapPin size={14} /> {isSv ? 'Hela regionen' : 'All Region'}
-              </button>
-            </div>
-
-            {feedSection === 'requests' && (
-              <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-hide -mx-4 px-4 snap-x">
-                {CATEGORIES.map(cat => {
-                  const Icon = cat.icon;
-                  const isActive = activeCategory === cat.id;
-                  return (
-                    <button 
-                      key={cat.id}
-                      onClick={() => setActiveCategory(cat.id)}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-full border whitespace-nowrap text-xs font-semibold transition-colors snap-start ${
-                        isActive ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
-                      }`}
-                    >
-                      <Icon size={14} className={isActive ? 'text-teal-200' : 'text-slate-400'} />
-                      {cat.label}
-                    </button>
-                  )
-                })}
               </div>
-            )}
+              <span className="hidden md:inline text-xs font-bold text-slate-700 max-w-[110px] truncate">
+                {userData?.name?.split(' ')[0] || (isSv ? 'Profil' : 'Profile')}
+              </span>
+            </button>
           </div>
-        )}
+        </div>
+      </header>
 
-        <main className="flex-1 p-4 overflow-y-auto bg-slate-50/50">
-          {activeTab === 'profile' ? (
+      {/* Mobile-Only Tab Bar (keeps exact phone app experience on small screens) */}
+      {!activeChatId && activeTab !== 'profile' && (
+        <div className="lg:hidden bg-white px-4 pt-3.5 border-b border-slate-200 shadow-sm z-30 overflow-x-auto hide-scrollbar">
+          <div className="flex gap-5 min-w-max">
+            <button onClick={() => navigateTab('feed')} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'feed' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+              {isSv ? 'Översikt' : 'Dashboard'}
+            </button>
+            <button onClick={() => navigateTab('my_requests')} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_requests' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+              {isSv ? 'Mina önskemål' : 'My Requests'}
+            </button>
+            <button onClick={() => navigateTab('my_tasks')} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_tasks' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+              {isSv ? 'Leveranser' : 'Deliveries'}
+            </button>
+            <button onClick={() => navigateTab('messages')} className={`relative pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'messages' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+              {isSv ? 'Meddelanden' : 'Messages'}
+              {hasAnyUnread && <span className="absolute top-0 -right-2 h-2 w-2 rounded-full bg-red-500"></span>}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile-Only Feed Filter Controls */}
+      {!activeChatId && activeTab === 'feed' && !showNewRequestForm && !showNewTripForm && (
+        <div className="lg:hidden bg-white px-4 py-3 border-b border-slate-200 z-20 space-y-3">
+          <div className="flex bg-slate-100 p-1 rounded-xl">
+            <button
+              onClick={() => setFeedSection('requests')}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'requests' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              <HeartHandshake size={14} /> {isSv ? 'Behöver hjälp' : 'Favors Needed'}
+            </button>
+            <button
+              onClick={() => setFeedSection('trips')}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'trips' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              <Car size={14} /> {isSv ? 'Grannar som kör' : 'Neighbors Driving'}
+              {activeTripsList.length > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px]">
+                  {activeTripsList.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="flex bg-slate-100 p-1 rounded-xl">
+            <button 
+              onClick={() => setViewMode('route')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'route' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              <Route size={14} /> {isSv ? 'Min rutt' : 'My Route'}
+            </button>
+            <button 
+              onClick={() => setViewMode('all')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              <MapPin size={14} /> {isSv ? 'Hela regionen' : 'All Region'}
+            </button>
+          </div>
+
+          {feedSection === 'requests' && (
+            <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-hide -mx-4 px-4 snap-x">
+              {CATEGORIES.map(cat => {
+                const Icon = cat.icon;
+                const isActive = activeCategory === cat.id;
+                return (
+                  <button 
+                    key={cat.id}
+                    onClick={() => setActiveCategory(cat.id)}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-full border whitespace-nowrap text-xs font-semibold transition-colors snap-start ${
+                      isActive ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
+                    }`}
+                  >
+                    <Icon size={14} className={isActive ? 'text-teal-200' : 'text-slate-400'} />
+                    {cat.label}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main Content Container (Edge-to-edge on phone, full-screen 2-column web app on desktop) */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-8">
+        {activeTab === 'profile' ? (
+          <div className="max-w-2xl mx-auto">
             <ProfileView
               userData={userData}
               myHelpCount={helperCounts[user?.uid] || 0}
@@ -1742,21 +1848,203 @@ export default function App() {
               onOpenLegal={(type) => setAppLegalModal(type)}
               lang={lang}
             />
-          ) : activeChatId ? (
-            <ChatView 
-              req={requests.find(r => r.id === activeChatId)}
-              chatMessages={messages[activeChatId] || []}
-              user={user}
-              onBack={() => setActiveChatId(null)}
-              onSend={handleSendMessage}
-              onPhotoClick={setLightboxImage}
-              lang={lang}
-            />
-          ) : (
-            <div className="space-y-4">
-              
+          </div>
+        ) : activeChatId ? (
+          <ChatView 
+            req={requests.find(r => r.id === activeChatId)}
+            chatMessages={messages[activeChatId] || []}
+            user={user}
+            onBack={() => setActiveChatId(null)}
+            onSend={handleSendMessage}
+            onPhotoClick={setLightboxImage}
+            lang={lang}
+          />
+        ) : (
+          <div className="lg:flex lg:items-start lg:gap-8">
+            {/* Desktop Left Sidebar */}
+            <aside className="hidden lg:block lg:w-80 flex-shrink-0 sticky top-24 space-y-5">
+              {/* Quick Actions Card */}
+              <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-3">
+                <p className="text-xs font-extrabold text-slate-400 uppercase tracking-wider">
+                  {isSv ? 'Snabbval' : 'Quick Actions'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => { setRequestPrefill(null); setShowNewTripForm(false); setShowNewRequestForm(true); }}
+                  className="w-full flex items-center justify-center gap-2 bg-teal-600 text-white px-4 py-3.5 rounded-2xl text-sm font-bold hover:bg-teal-700 transition-all shadow-sm shadow-teal-600/20"
+                >
+                  <PlusCircle size={18} /> {isSv ? 'Be om hjälp' : 'Make a Request'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowNewRequestForm(false); setShowNewTripForm(true); }}
+                  className="w-full flex items-center justify-center gap-2 bg-emerald-600 text-white px-4 py-3.5 rounded-2xl text-sm font-bold hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-600/20"
+                >
+                  <Car size={18} /> {isSv ? 'Jag kör snart' : "I'm Driving Soon"}
+                </button>
+              </div>
+
+              {/* Feed Filters Card (shown on Dashboard) */}
+              {activeTab === 'feed' && (
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-2">
+                      {isSv ? 'Visa flöde' : 'Feed View'}
+                    </p>
+                    <div className="flex bg-slate-100 p-1 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => { setFeedSection('requests'); setShowNewRequestForm(false); setShowNewTripForm(false); }}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'requests' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                      >
+                        <HeartHandshake size={14} /> {isSv ? 'Önskemål' : 'Favors'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setFeedSection('trips'); setShowNewRequestForm(false); setShowNewTripForm(false); }}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'trips' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                      >
+                        <Car size={14} /> {isSv ? 'Körningar' : 'Drives'}
+                        {activeTripsList.length > 0 && (
+                          <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-700 rounded-full text-[10px]">
+                            {activeTripsList.length}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-2">
+                      {isSv ? 'Område' : 'Area Scope'}
+                    </p>
+                    <div className="flex bg-slate-100 p-1 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('route')}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'route' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                      >
+                        <Route size={14} /> {isSv ? 'Min rutt' : 'My Route'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('all')}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                      >
+                        <MapPin size={14} /> {isSv ? 'Alla' : 'All Region'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {feedSection === 'requests' && (
+                    <div>
+                      <p className="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-2">
+                        {isSv ? 'Kategorier' : 'Categories'}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {CATEGORIES.map(cat => {
+                          const Icon = cat.icon;
+                          const isActive = activeCategory === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setActiveCategory(cat.id)}
+                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${
+                                isActive ? 'bg-teal-600 text-white border-teal-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-teal-300'
+                              }`}
+                            >
+                              <Icon size={13} className={isActive ? 'text-teal-200' : 'text-slate-400'} />
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Commute & Community Impact Card */}
+              <div className="bg-gradient-to-br from-teal-50 to-emerald-50/70 rounded-3xl p-5 border border-teal-100 space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="bg-teal-100 text-teal-700 p-2.5 rounded-2xl">
+                    <HeartHandshake size={20} />
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-extrabold text-teal-600 uppercase tracking-wider">
+                      {isSv ? 'Gemenskapens kraft' : 'Community Impact'}
+                    </p>
+                    <p className="text-sm font-bold text-slate-800">
+                      <span className="text-teal-700 text-base">{totalHelpedCount}</span>{' '}
+                      {isSv ? 'grannar hjälpta hittills!' : 'neighbors helped so far!'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="border-t border-teal-200/60 pt-3 text-xs text-slate-600 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-500 flex items-center gap-1">
+                      <Route size={13} className="text-teal-600" /> {isSv ? 'Din pendling' : 'Your Route'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigateTab('profile')}
+                      className="text-teal-700 font-bold hover:underline"
+                    >
+                      {isSv ? 'Ändra' : 'Edit'}
+                    </button>
+                  </div>
+                  <p className="font-bold text-slate-700">
+                    {userData?.commuteFrom && userData?.commuteTo
+                      ? `${userData.commuteFrom} → ${userData.commuteTo}`
+                      : userData?.address || (isSv ? 'Ej angiven än' : 'Not set yet')}
+                  </p>
+                  {(helperCounts[user?.uid] || 0) > 0 && (
+                    <div className="pt-1">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-white text-teal-700 border border-teal-200">
+                        <Award size={12} />{' '}
+                        {isSv
+                          ? `Du har hjälpt ${helperCounts[user.uid]} grannar`
+                          : `You've helped ${helperCounts[user.uid]} neighbors`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </aside>
+
+            {/* Right Main Feed Column */}
+            <div className="flex-1 min-w-0 space-y-4">
+              {/* Desktop Section Header */}
+              {!showNewRequestForm && !showNewTripForm && (
+                <div className="hidden lg:flex items-center justify-between mb-2">
+                  <div>
+                    <h2 className="text-2xl font-black text-slate-800 tracking-tight">
+                      {desktopSectionTitle}
+                    </h2>
+                    <p className="text-sm text-slate-500 mt-0.5">
+                      {activeTab === 'feed'
+                        ? viewMode === 'route'
+                          ? (isSv ? 'Matchat mot ditt hemområde och din pendling' : 'Matched to your home area & daily commute')
+                          : (isSv ? 'Visar alla aktiva inlägg i regionen' : 'Showing all active posts across the region')
+                        : activeTab === 'messages'
+                        ? (isSv ? 'Privata chattar med matchade grannar' : 'Private chats with matched neighbors')
+                        : (isSv ? 'Håll koll på dina aktiva och slutförda grannhjälper' : 'Track your active and completed favors')}
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600 shadow-sm">
+                    {activeTab === 'feed' && feedSection === 'trips'
+                      ? activeTripsList.length
+                      : activeList.length}{' '}
+                    {isSv ? 'st' : 'items'}
+                  </span>
+                </div>
+              )}
+
+              {/* Mobile-Only Action Buttons */}
               {activeTab === 'feed' && !showNewRequestForm && !showNewTripForm && (
-                <div className="flex gap-2 mb-2">
+                <div className="lg:hidden flex gap-2 mb-2">
                   <button onClick={() => { setRequestPrefill(null); setShowNewRequestForm(true); }} className="flex-1 flex items-center justify-center gap-1.5 bg-teal-600 text-white px-3 py-3.5 rounded-2xl text-xs sm:text-sm font-bold hover:bg-teal-700 transition-all shadow-sm">
                     <PlusCircle size={17} /> {isSv ? 'Be om hjälp' : 'Make Request'}
                   </button>
@@ -1765,72 +2053,78 @@ export default function App() {
                   </button>
                 </div>
               )}
-              {activeTab === 'my_requests' && !showNewRequestForm && (
-                <button onClick={() => { setRequestPrefill(null); setShowNewRequestForm(true); }} className="w-full flex items-center justify-center gap-2 bg-teal-600 text-white px-4 py-3.5 rounded-2xl text-sm font-bold hover:bg-teal-700 transition-all shadow-sm mb-2">
+              {activeTab === 'my_requests' && !showNewRequestForm && !showNewTripForm && (
+                <button onClick={() => { setRequestPrefill(null); setShowNewRequestForm(true); }} className="lg:hidden w-full flex items-center justify-center gap-2 bg-teal-600 text-white px-4 py-3.5 rounded-2xl text-sm font-bold hover:bg-teal-700 transition-all shadow-sm mb-2">
                   <PlusCircle size={18} /> {isSv ? 'Ny förfrågan' : 'New Request'}
                 </button>
               )}
 
               {showNewRequestForm && (
-                <RequestForm
-                  onSubmit={handleAddRequest}
-                  onCancel={() => { setShowNewRequestForm(false); setRequestPrefill(null); }}
-                  userHome={userData?.address}
-                  prefill={requestPrefill}
-                  lang={lang}
-                />
+                <div className="max-w-2xl">
+                  <RequestForm
+                    onSubmit={handleAddRequest}
+                    onCancel={() => { setShowNewRequestForm(false); setRequestPrefill(null); }}
+                    userHome={userData?.address}
+                    prefill={requestPrefill}
+                    lang={lang}
+                  />
+                </div>
               )}
 
               {showNewTripForm && (
-                <TripForm
-                  onSubmit={handleAddTrip}
-                  onCancel={() => setShowNewTripForm(false)}
-                  defaultFrom={userData?.commuteFrom || ''}
-                  defaultTo={userData?.commuteTo || ''}
-                  lang={lang}
-                />
+                <div className="max-w-2xl">
+                  <TripForm
+                    onSubmit={handleAddTrip}
+                    onCancel={() => setShowNewTripForm(false)}
+                    defaultFrom={userData?.commuteFrom || ''}
+                    defaultTo={userData?.commuteTo || ''}
+                    lang={lang}
+                  />
+                </div>
               )}
 
               {activeTab === 'feed' && feedSection === 'trips' && !showNewRequestForm && !showNewTripForm ? (
                 activeTripsList.length === 0 ? (
-                  <div className="text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 mt-4">
+                  <div className="text-center p-10 bg-white rounded-3xl border border-dashed border-slate-300 text-slate-500 mt-2">
                     <div className="bg-emerald-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3">
                       <Car size={24} className="text-emerald-400" />
                     </div>
-                    <p className="font-medium text-slate-600 mb-1">
+                    <p className="font-bold text-slate-700 mb-1">
                       {isSv ? 'Inga planerade resor just nu.' : 'No upcoming drives posted yet.'}
                     </p>
-                    <p className="text-sm">
+                    <p className="text-sm max-w-md mx-auto">
                       {isSv
                         ? 'Ska du köra in till stan? Tryck på ”Jag kör snart” så kan grannar be om hjälp!'
                         : 'Heading into town soon? Tap "I\'m Driving" so neighbors can ask for a favor!'}
                     </p>
                   </div>
                 ) : (
-                  activeTripsList.map(trip => (
-                    <TripCard
-                      key={trip.id}
-                      trip={trip}
-                      user={user}
-                      helperCount={helperCounts[trip.driverId] || 0}
-                      onRequestOnTrip={handleRequestOnTrip}
-                      onDeleteTrip={handleDeleteTrip}
-                      onPhotoClick={setLightboxImage}
-                      lang={lang}
-                    />
-                  ))
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {activeTripsList.map(trip => (
+                      <TripCard
+                        key={trip.id}
+                        trip={trip}
+                        user={user}
+                        helperCount={helperCounts[trip.driverId] || 0}
+                        onRequestOnTrip={handleRequestOnTrip}
+                        onDeleteTrip={handleDeleteTrip}
+                        onPhotoClick={setLightboxImage}
+                        lang={lang}
+                      />
+                    ))}
+                  </div>
                 )
               ) : (
                 <>
                   {!showNewRequestForm && !showNewTripForm && activeList.length === 0 && (
-                    <div className="text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 mt-4">
+                    <div className="text-center p-10 bg-white rounded-3xl border border-dashed border-slate-300 text-slate-500 mt-2">
                       <div className="bg-slate-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3">
                         {activeTab === 'feed' ? <Route size={24} className="text-teal-300" /> : 
                          activeTab === 'my_requests' ? <Package size={24} className="text-teal-300" /> : 
                          activeTab === 'messages' ? <MessageCircle size={24} className="text-teal-300" /> :
                          <Car size={24} className="text-teal-300" />}
                       </div>
-                      <p className="font-medium text-slate-600 mb-1">
+                      <p className="font-bold text-slate-700 mb-1">
                         {activeTab === 'feed' && viewMode === 'route' ? (isSv ? 'Inget längs din rutt.' : 'Nothing on your route.') : 
                          activeTab === 'feed' && viewMode === 'all' ? (isSv ? 'Inga aktiva önskemål i denna kategori.' : 'No active requests in this category.') :
                          activeTab === 'my_requests' ? (isSv ? 'Inga aktiva förfrågningar.' : 'No active requests.') : 
@@ -1843,59 +2137,70 @@ export default function App() {
                     </div>
                   )}
 
-                  {!showNewRequestForm && !showNewTripForm && activeList.map(req => (
+                  {!showNewRequestForm && !showNewTripForm && activeList.length > 0 && (
                     activeTab === 'messages' ? (
-                      <MessageThreadCard 
-                        key={req.id}
-                        req={req}
-                        user={user}
-                        lastMsg={messages[req.id]?.[messages[req.id].length - 1]}
-                        hasUnread={hasUnreadMsg(req.id)}
-                        onClick={openChat}
-                        onPhotoClick={setLightboxImage}
-                      />
+                      <div className="max-w-3xl space-y-3">
+                        {activeList.map(req => (
+                          <MessageThreadCard 
+                            key={req.id}
+                            req={req}
+                            user={user}
+                            lastMsg={messages[req.id]?.[messages[req.id].length - 1]}
+                            hasUnread={hasUnreadMsg(req.id)}
+                            onClick={openChat}
+                            onPhotoClick={setLightboxImage}
+                          />
+                        ))}
+                      </div>
                     ) : (
-                      <RequestCard 
-                        key={req.id} 
-                        req={req} 
-                        user={user}
-                        helperCounts={helperCounts}
-                        onAccept={handleAcceptRequest}
-                        onChat={openChat}
-                        onDeliver={handleMarkDelivered}
-                        onCancelRequest={handleCancelRequest}
-                        onUnassign={handleUnassignRequest}
-                        onThankHelper={handleThankHelper}
-                        onReport={handleReportRequest}
-                        hasUnread={hasUnreadMsg(req.id)}
-                        onPhotoClick={setLightboxImage}
-                        lang={lang}
-                      />
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {activeList.map(req => (
+                          <RequestCard 
+                            key={req.id} 
+                            req={req} 
+                            user={user}
+                            helperCounts={helperCounts}
+                            onAccept={handleAcceptRequest}
+                            onChat={openChat}
+                            onDeliver={handleMarkDelivered}
+                            onCancelRequest={handleCancelRequest}
+                            onUnassign={handleUnassignRequest}
+                            onThankHelper={handleThankHelper}
+                            onReport={handleReportRequest}
+                            hasUnread={hasUnreadMsg(req.id)}
+                            onPhotoClick={setLightboxImage}
+                            lang={lang}
+                          />
+                        ))}
+                      </div>
                     )
-                  ))}
+                  )}
                 </>
               )}
 
-              {/* Impact Counter */}
-              {activeTab === 'feed' && !showNewRequestForm && (
-                <div className="mt-8 mb-6 flex justify-center animate-in fade-in">
+              {/* Mobile-Only Impact Counter (desktop displays this in the left sidebar) */}
+              {activeTab === 'feed' && !showNewRequestForm && !showNewTripForm && (
+                <div className="lg:hidden mt-8 mb-6 flex justify-center animate-in fade-in">
                   <div className="bg-teal-50 px-5 py-3 rounded-2xl border border-teal-100 flex items-center gap-3 shadow-sm">
                     <div className="bg-teal-100 text-teal-600 p-2 rounded-full">
                       <HeartHandshake size={20} />
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-teal-600 uppercase tracking-wider mb-0.5">Community Impact</p>
+                      <p className="text-xs font-bold text-teal-600 uppercase tracking-wider mb-0.5">
+                        {isSv ? 'Gemenskapens kraft' : 'Community Impact'}
+                      </p>
                       <p className="text-sm font-bold text-slate-700">
-                        <span className="text-teal-700">{requests.filter(r => r.status === 'delivered').length}</span> neighbors helped so far!
+                        <span className="text-teal-700">{totalHelpedCount}</span>{' '}
+                        {isSv ? 'grannar hjälpta hittills!' : 'neighbors helped so far!'}
                       </p>
                     </div>
                   </div>
                 </div>
               )}
             </div>
-          )}
-        </main>
-      </div>
+          </div>
+        )}
+      </main>
       <ImageLightbox imageUrl={lightboxImage} onClose={() => setLightboxImage(null)} />
       <LegalModal type={appLegalModal} onClose={() => setAppLegalModal(null)} lang={lang} />
     </div>

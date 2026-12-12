@@ -128,7 +128,7 @@ export function TripCard({
   const isMine = trip.driverId === user?.uid;
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-emerald-100 p-5 mb-4 hover:shadow-md transition-all duration-200">
+    <div className="bg-white rounded-2xl shadow-sm border border-emerald-100 p-5 hover:shadow-md transition-all duration-200 flex flex-col h-full">
       <div className="flex justify-between items-start mb-3">
         <div className="flex items-center gap-3">
           <div
@@ -181,7 +181,7 @@ export function TripCard({
         </p>
       )}
 
-      <div className="border-t border-slate-100 pt-3">
+      <div className="border-t border-slate-100 pt-3 mt-auto">
         {isMine ? (
           <button
             type="button"
