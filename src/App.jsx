@@ -21,6 +21,7 @@ import {
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { App as CapApp } from '@capacitor/app';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
+import LandingPage from './components/LandingPage';
 
 defineCustomElements(window);
 
@@ -468,7 +469,7 @@ const ProfileView = ({ userData, onSave, onCancel, onDeleteAccount }) => {
 };
 
 const AuthAndProfileFlow = ({ onSave, user }) => {
-  const [mode, setMode] = useState('login'); 
+  const [mode, setMode] = useState('landing'); 
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   
@@ -615,9 +616,42 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
     );
   }
 
+  if (mode === 'landing' && !user) {
+    return (
+      <LandingPage
+        onSignIn={() => {
+          setMode('login');
+          setErrorMsg('');
+          setSuccessMsg('');
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        }}
+        onSignUp={() => {
+          setMode('signup');
+          setErrorMsg('');
+          setSuccessMsg('');
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        }}
+        onOpenLegal={(legalType) => setShowLegal(legalType)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-white flex flex-col justify-center px-6 py-12">
       <div className="w-full max-w-sm mx-auto">
+        {(mode === 'login' || mode === 'signup') && (
+          <button
+            type="button"
+            onClick={() => {
+              setMode('landing');
+              setErrorMsg('');
+              setSuccessMsg('');
+            }}
+            className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-teal-600 transition-colors mb-2"
+          >
+            <ArrowLeft size={16} /> Back to Home
+          </button>
+        )}
         
         {errorMsg && (
           <div className="bg-red-50 text-red-600 p-3 rounded-xl text-xs mb-4 border border-red-100 mt-4">
@@ -674,7 +708,7 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
               )}
               
               <button type="submit" disabled={mode === 'signup' && !agreedToTerms} className="w-full py-4 mt-2 bg-teal-600 text-white rounded-xl font-bold hover:bg-teal-700 transition-colors shadow-md shadow-teal-200/50 flex justify-center items-center gap-2 disabled:opacity-50">
-                {mode === 'login' ? 'Log In' : 'Sign Up'} <ArrowRight size={18} />
+                {mode === 'login' ? 'Sign In' : 'Sign Up'} <ArrowRight size={18} />
               </button>
             </form>
 
@@ -683,7 +717,7 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
                 onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErrorMsg(''); setSuccessMsg(''); }} 
                 className="text-sm text-slate-500 font-bold hover:text-teal-600 transition-all"
               >
-                {mode === 'login' ? "New here? Create an account" : "Already have an account? Log in"}
+                {mode === 'login' ? "New here? Create an account" : "Already have an account? Sign in"}
               </button>
             </div>
           </div>
