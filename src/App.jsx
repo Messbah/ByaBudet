@@ -4,7 +4,8 @@ import {
   PlusCircle, ArrowRight, HeartHandshake, MessageCircle, 
   Send, ArrowLeft, Info, Home, ShieldCheck, Loader2,
   ShoppingCart, Utensils, Pill, Hammer, MoreHorizontal,
-  Route, Filter, Camera as CameraIcon, LogOut, Phone, Bell, Flag, Trash2, AlertTriangle, X
+  Route, Filter, Camera as CameraIcon, LogOut, Phone, Bell, Flag, Trash2, AlertTriangle, X,
+  Download, Lock, Scale, Award, RotateCcw, XCircle, Calendar, Image as ImageIcon, Sparkles, Globe
 } from 'lucide-react';
 
 // Firebase Imports
@@ -16,12 +17,14 @@ import {
 } from 'firebase/auth';
 import { 
   getFirestore, doc, setDoc, updateDoc, onSnapshot, 
-  collection, addDoc, deleteDoc
+  collection, addDoc, deleteDoc, query, where, getDocs
 } from 'firebase/firestore';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { App as CapApp } from '@capacitor/app';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
 import LandingPage from './components/LandingPage';
+import LegalModal from './components/LegalModal';
+import { TripForm, TripCard } from './components/CommuterTrips';
 
 defineCustomElements(window);
 
@@ -62,22 +65,65 @@ const ImageLightbox = ({ imageUrl, onClose }) => {
   );
 };
 
-const RequestForm = ({ onSubmit, onCancel, userHome }) => {
+const NEEDED_BY_OPTIONS = [
+  { id: 'Today', en: 'Today', sv: 'Idag' },
+  { id: 'This Evening', en: 'This Evening', sv: 'Ikväll' },
+  { id: 'Tomorrow', en: 'Tomorrow', sv: 'Imorgon' },
+  { id: 'This Week', en: 'This Week', sv: 'Denna vecka' },
+  { id: 'Flexible', en: 'Flexible', sv: 'Flexibel' }
+];
+
+const compressImageFile = (file, maxDim = 800, quality = 0.72) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+const getPublicAreaLabel = (fullLocation, explicitArea) => {
+  if (explicitArea && explicitArea.trim()) return explicitArea.trim();
+  if (!fullLocation) return '';
+  const parts = fullLocation.split(',').map(p => p.trim()).filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : parts[0];
+};
+
+const RequestForm = ({ onSubmit, onCancel, userHome, prefill = null, lang = 'en' }) => {
+  const isSv = lang === 'sv';
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Groceries');
-  const [pickupArea, setPickupArea] = useState('');
+  const [neededBy, setNeededBy] = useState('Today');
+  const [pickupArea, setPickupArea] = useState(prefill?.pickupArea || '');
   const [pickupAddress, setPickupAddress] = useState('');
-  const [dropoffArea, setDropoffArea] = useState('');
+  const [dropoffArea, setDropoffArea] = useState(prefill?.dropoffArea || '');
   const [dropoffAddress, setDropoffAddress] = useState(userHome || '');
-  const [items, setItems] = useState('');
+  const [items, setItems] = useState(prefill?.note || '');
 
   const handleSubmit = (e) => {
     e.preventDefault();
     onSubmit({ 
       title, 
       category, 
-      pickup: `${pickupAddress}, ${pickupArea}`, 
-      dropoff: `${dropoffAddress}, ${dropoffArea}`, 
+      neededBy,
+      pickupArea: pickupArea.trim(),
+      pickupAddress: pickupAddress.trim(),
+      dropoffArea: dropoffArea.trim(),
+      dropoffAddress: dropoffAddress.trim(),
+      pickup: `${pickupAddress.trim()}, ${pickupArea.trim()}`, 
+      dropoff: `${dropoffAddress.trim()}, ${dropoffArea.trim()}`, 
       items 
     });
   };
@@ -119,8 +165,40 @@ const RequestForm = ({ onSubmit, onCancel, userHome }) => {
         </div>
 
         <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            {isSv ? 'Behövs senast' : 'Needed By'}
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {NEEDED_BY_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setNeededBy(opt.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
+                  neededBy === opt.id
+                    ? 'bg-teal-600 text-white border-teal-600'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-teal-300'
+                }`}
+              >
+                {isSv ? opt.sv : opt.en}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
           <label className="block text-sm font-semibold text-slate-700 mb-1">Details & Instructions</label>
           <textarea required rows="2" placeholder="Order number, alternative items..." className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none transition-all text-sm resize-none" value={items} onChange={e => setItems(e.target.value)}></textarea>
+        </div>
+
+        <div className="bg-amber-50 border border-amber-200/70 rounded-xl p-3 flex items-start gap-2.5 text-xs text-amber-900">
+          <AlertTriangle size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">Community Safety & Privacy</p>
+            <p className="text-amber-800 mt-0.5 leading-relaxed">
+              No alcohol, tobacco/snus, prescription medicine, or illegal goods. Only your city/area is public — exact street addresses stay hidden until a neighbor accepts.
+            </p>
+          </div>
         </div>
         
         <div className="flex gap-3 pt-4">
@@ -134,11 +212,33 @@ const RequestForm = ({ onSubmit, onCancel, userHome }) => {
   );
 };
 
-const RequestCard = ({ req, user, onAccept, onChat, onDeliver, onReport, hasUnread, onPhotoClick }) => {
+const RequestCard = ({
+  req,
+  user,
+  helperCounts = {},
+  onAccept,
+  onChat,
+  onDeliver,
+  onCancelRequest,
+  onUnassign,
+  onThankHelper,
+  onReport,
+  hasUnread,
+  onPhotoClick,
+  lang = 'en'
+}) => {
+  const isSv = lang === 'sv';
   const isMyRequest = req.requesterId === user?.uid;
   const isMyTask = req.driverId === user?.uid;
+  const canSeeExactAddress = isMyRequest || isMyTask;
+  const displayPickup = canSeeExactAddress ? req.pickup : getPublicAreaLabel(req.pickup, req.pickupArea);
+  const displayDropoff = canSeeExactAddress ? req.dropoff : getPublicAreaLabel(req.dropoff, req.dropoffArea);
   const catData = CATEGORIES.find(c => c.id === req.category) || CATEGORIES[CATEGORIES.length - 1];
   const CatIcon = catData.icon;
+  const requesterHelpCount = helperCounts[req.requesterId] || 0;
+  const driverHelpCount = req.driverId ? (helperCounts[req.driverId] || 0) : 0;
+  const neededByObj = NEEDED_BY_OPTIONS.find(o => o.id === req.neededBy);
+  const neededByLabel = neededByObj ? (isSv ? neededByObj.sv : neededByObj.en) : req.neededBy;
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 mb-4 hover:shadow-md transition-all duration-200 relative overflow-hidden">
@@ -161,9 +261,16 @@ const RequestCard = ({ req, user, onAccept, onChat, onDeliver, onReport, hasUnre
           </div>
           <div>
             <h4 className="font-bold text-slate-800 text-base leading-tight">{req.title}</h4>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {req.requesterName} {isMyRequest ? '(You)' : ''}
-            </p>
+            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+              <p className="text-xs text-slate-500">
+                {req.requesterName} {isMyRequest ? (isSv ? '(Du)' : '(You)') : ''}
+              </p>
+              {requesterHelpCount > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-100">
+                  <Award size={10} /> {isSv ? `Hjälpt ${requesterHelpCount}` : `Helped ${requesterHelpCount}`}
+                </span>
+              )}
+            </div>
           </div>
         </div>
         
@@ -184,20 +291,40 @@ const RequestCard = ({ req, user, onAccept, onChat, onDeliver, onReport, hasUnre
         </div>
       </div>
 
-      <div className="mb-4 inline-block">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         {req.status === 'pending' && (
            <div className="bg-amber-50 text-amber-600 font-semibold px-3 py-1 rounded-full text-xs flex items-center gap-1 border border-amber-100">
-             <Clock size={12} /> Waiting for help
+             <Clock size={12} /> {isSv ? 'Väntar på hjälp' : 'Waiting for help'}
            </div>
         )}
         {req.status === 'accepted' && (
            <div className="bg-teal-50 text-teal-700 font-semibold px-3 py-1 rounded-full text-xs flex items-center gap-1 border border-teal-100">
-             <Car size={12} /> On the way ({isMyTask ? 'You' : req.driverName})
+             <Car size={12} /> {isSv ? 'På väg' : 'On the way'} ({isMyTask ? (isSv ? 'Du' : 'You') : req.driverName})
+             {!isMyTask && driverHelpCount > 0 && (
+               <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] bg-white/80 px-1.5 py-0.5 rounded-full text-teal-700">
+                 <Award size={10} /> {driverHelpCount}
+               </span>
+             )}
            </div>
         )}
         {req.status === 'delivered' && (
-           <div className="bg-slate-100 text-slate-500 font-semibold px-3 py-1 rounded-full text-xs flex items-center gap-1">
-             <CheckCircle size={12} /> Completed
+           <div className="bg-slate-100 text-slate-600 font-semibold px-3 py-1 rounded-full text-xs flex items-center gap-1">
+             <CheckCircle size={12} /> {isSv ? 'Slutförd' : 'Completed'}
+           </div>
+        )}
+        {req.status === 'cancelled' && (
+           <div className="bg-red-50 text-red-600 font-semibold px-3 py-1 rounded-full text-xs flex items-center gap-1 border border-red-100">
+             <XCircle size={12} /> {isSv ? 'Avbruten' : 'Cancelled'}
+           </div>
+        )}
+        {neededByLabel && req.status !== 'delivered' && req.status !== 'cancelled' && (
+           <div className="bg-slate-100 text-slate-600 font-semibold px-2.5 py-1 rounded-full text-xs flex items-center gap-1">
+             <Calendar size={11} className="text-teal-600" /> {neededByLabel}
+           </div>
+        )}
+        {req.thanked && (
+           <div className="bg-emerald-50 text-emerald-700 font-semibold px-2.5 py-1 rounded-full text-xs flex items-center gap-1 border border-emerald-100">
+             <Sparkles size={11} /> {isSv ? 'Tackad av granne!' : 'Thanked by neighbor!'}
            </div>
         )}
       </div>
@@ -206,7 +333,7 @@ const RequestCard = ({ req, user, onAccept, onChat, onDeliver, onReport, hasUnre
         <div className="flex items-start text-sm text-slate-600">
           <div className="mr-3 mt-0.5 text-slate-400"><MapPin size={16} /></div>
           <div>
-            <span className="font-medium text-slate-700">{req.pickup}</span>
+            <span className="font-medium text-slate-700">{displayPickup}</span>
             <span className="block text-xs text-slate-400 uppercase tracking-wider mt-0.5">Pickup</span>
           </div>
         </div>
@@ -216,27 +343,47 @@ const RequestCard = ({ req, user, onAccept, onChat, onDeliver, onReport, hasUnre
         <div className="flex items-start text-sm text-slate-600">
           <div className="mr-3 mt-0.5 text-slate-400"><Home size={16} /></div>
           <div>
-            <span className="font-medium text-slate-700">{req.dropoff}</span>
+            <span className="font-medium text-slate-700">{displayDropoff}</span>
             <span className="block text-xs text-slate-400 uppercase tracking-wider mt-0.5">Dropoff</span>
           </div>
         </div>
+
+        {!canSeeExactAddress && (
+          <div className="pt-2 border-t border-slate-200/70 flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+            <Lock size={12} className="text-teal-600 flex-shrink-0" />
+            Exact street addresses are revealed after accepting
+          </div>
+        )}
       </div>
 
       <div className="text-sm text-slate-600 mb-5 pl-2 border-l-2 border-teal-500 italic">
         "{req.items}"
       </div>
 
-      <div className="border-t border-slate-100 pt-4 flex gap-2">
+      <div className="border-t border-slate-100 pt-4 flex flex-wrap gap-2">
         {!isMyRequest && req.status === 'pending' && (
           <button onClick={() => onAccept(req.id)} className="w-full bg-teal-600 text-white px-4 py-3 rounded-xl text-sm font-bold hover:bg-teal-700 transition-colors shadow-sm flex justify-center items-center gap-2">
-            <HeartHandshake size={18} /> I can help with this
+            <HeartHandshake size={18} /> {isSv ? 'Jag kan hjälpa med detta' : 'I can help with this'}
+          </button>
+        )}
+
+        {isMyRequest && req.status === 'pending' && onCancelRequest && (
+          <button
+            onClick={() => {
+              if (window.confirm(isSv ? 'Avbryt och ta bort denna förfrågan?' : 'Cancel and remove this request?')) {
+                onCancelRequest(req);
+              }
+            }}
+            className="w-full bg-red-50 text-red-600 border border-red-100 px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-red-100 transition-colors flex justify-center items-center gap-1.5"
+          >
+            <XCircle size={15} /> {isSv ? 'Avbryt förfrågan' : 'Cancel Request'}
           </button>
         )}
         
         {req.status === 'accepted' && (isMyRequest || isMyTask) && (
           <>
             <button onClick={() => onChat(req.id)} className="relative flex-1 bg-slate-100 text-slate-800 px-4 py-3 rounded-xl text-sm font-semibold hover:bg-slate-200 transition-colors flex justify-center items-center gap-2">
-              <MessageCircle size={18} className="text-teal-600" /> Chat
+              <MessageCircle size={18} className="text-teal-600" /> {isSv ? 'Chatt' : 'Chat'}
               {hasUnread && (
                 <span className="absolute top-2 right-2 flex h-3 w-3">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
@@ -246,11 +393,47 @@ const RequestCard = ({ req, user, onAccept, onChat, onDeliver, onReport, hasUnre
             </button>
             
             {isMyTask && (
-              <button onClick={() => onDeliver(req.id)} className="flex-1 bg-emerald-600 text-white px-4 py-3 rounded-xl text-sm font-semibold hover:bg-emerald-700 transition-colors flex justify-center items-center gap-2">
-                <CheckCircle size={18} /> Finish
+              <>
+                <button onClick={() => onDeliver(req.id)} className="flex-1 bg-emerald-600 text-white px-4 py-3 rounded-xl text-sm font-semibold hover:bg-emerald-700 transition-colors flex justify-center items-center gap-2">
+                  <CheckCircle size={18} /> {isSv ? 'Klar' : 'Finish'}
+                </button>
+                {onUnassign && (
+                  <button
+                    onClick={() => {
+                      if (window.confirm(isSv ? 'Släpp denna förfrågan tillbaka till flödet så att en annan granne kan hjälpa?' : 'Release this request back to the community feed?')) {
+                        onUnassign(req.id);
+                      }
+                    }}
+                    className="w-full bg-slate-50 text-slate-600 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-slate-100 transition-colors flex justify-center items-center gap-1.5"
+                  >
+                    <RotateCcw size={13} /> {isSv ? 'Kan inte längre? Släpp tillbaka' : "Can't make it? Release back to feed"}
+                  </button>
+                )}
+              </>
+            )}
+
+            {isMyRequest && onCancelRequest && (
+              <button
+                onClick={() => {
+                  if (window.confirm(isSv ? 'Avbryt denna aktiva förfrågan? Din hjälpare kommer se att den är avbruten.' : 'Cancel this active request? Your helper will see it as cancelled.')) {
+                    onCancelRequest(req);
+                  }
+                }}
+                className="w-full bg-red-50 text-red-600 border border-red-100 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-red-100 transition-colors flex justify-center items-center gap-1.5"
+              >
+                <XCircle size={13} /> {isSv ? 'Avbryt förfrågan' : 'Cancel Request'}
               </button>
             )}
           </>
+        )}
+
+        {isMyRequest && req.status === 'delivered' && !req.thanked && onThankHelper && (
+          <button
+            onClick={() => onThankHelper(req.id)}
+            className="w-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-emerald-100 transition-colors flex justify-center items-center gap-1.5"
+          >
+            <Sparkles size={14} /> {isSv ? 'Bekräfta mottaget & skicka tack' : 'Confirm Received & Say Thanks'}
+          </button>
         )}
       </div>
     </div>
@@ -295,9 +478,12 @@ const MessageThreadCard = ({ req, user, lastMsg, hasUnread, onClick, onPhotoClic
   );
 };
 
-const ChatView = ({ req, chatMessages, user, onBack, onSend }) => {
+const ChatView = ({ req, chatMessages, user, onBack, onSend, onPhotoClick, lang = 'en' }) => {
+  const isSv = lang === 'sv';
   const [inputText, setInputText] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const messagesEndRef = useRef(null);
+  const photoInputRef = useRef(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -305,8 +491,26 @@ const ChatView = ({ req, chatMessages, user, onBack, onSend }) => {
 
   const handleSend = (e) => {
     e.preventDefault();
+    if (!inputText.trim()) return;
     onSend(req.id, inputText);
     setInputText('');
+  };
+
+  const handleReceiptPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressImageFile(file, 800, 0.72);
+      await onSend(req.id, inputText.trim() || (isSv ? 'Kvitto / foto' : 'Receipt / photo'), dataUrl);
+      setInputText('');
+    } catch (err) {
+      console.error('Receipt photo error:', err);
+      alert(isSv ? 'Kunde inte bifoga bilden.' : 'Could not attach image.');
+    } finally {
+      setUploadingPhoto(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
   };
 
   if (!req) return null;
@@ -322,7 +526,7 @@ const ChatView = ({ req, chatMessages, user, onBack, onSend }) => {
           </button>
           <div>
             <h2 className="font-bold text-slate-800 text-sm">{req.title}</h2>
-            <p className="text-xs text-slate-500">Chatting with {otherPersonName}</p>
+            <p className="text-xs text-slate-500">{isSv ? 'Chattar med' : 'Chatting with'} {otherPersonName}</p>
           </div>
         </div>
       </div>
@@ -331,7 +535,7 @@ const ChatView = ({ req, chatMessages, user, onBack, onSend }) => {
         {chatMessages.length === 0 ? (
            <div className="h-full flex flex-col items-center justify-center text-slate-400 space-y-3">
              <div className="bg-slate-100 p-4 rounded-full"><MessageCircle size={32} /></div>
-             <p className="text-sm">Coordinate delivery with {otherPersonName}</p>
+             <p className="text-sm">{isSv ? 'Samordna leveransen med' : 'Coordinate delivery with'} {otherPersonName}</p>
            </div>
         ) : (
           chatMessages.map((msg) => {
@@ -344,7 +548,15 @@ const ChatView = ({ req, chatMessages, user, onBack, onSend }) => {
                 <div className={`max-w-[85%] px-4 py-2.5 text-sm ${
                   isMe ? 'bg-teal-600 text-white rounded-2xl rounded-tr-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-2xl rounded-tl-sm shadow-sm'
                 }`}>
-                  {msg.text}
+                  {msg.imageUrl && (
+                    <img
+                      src={msg.imageUrl}
+                      alt="Shared attachment"
+                      onClick={() => onPhotoClick && onPhotoClick(msg.imageUrl)}
+                      className="rounded-xl max-h-52 w-auto object-cover mb-2 cursor-pointer hover:opacity-90 border border-black/10"
+                    />
+                  )}
+                  {msg.text && <span>{msg.text}</span>}
                 </div>
                 <span className="text-[10px] text-slate-400 mt-1 px-1">{timeStr}</span>
               </div>
@@ -355,22 +567,41 @@ const ChatView = ({ req, chatMessages, user, onBack, onSend }) => {
       </div>
 
       <div className="bg-white p-3 border-t border-slate-200">
-        <form onSubmit={handleSend} className="flex gap-2 relative">
-          <input 
-            type="text" placeholder="Type a message..." 
-            className="flex-1 bg-slate-100 border-none rounded-full px-4 py-3 pr-12 text-sm focus:ring-2 focus:ring-teal-500 outline-none"
-            value={inputText} onChange={(e) => setInputText(e.target.value)}
+        <form onSubmit={handleSend} className="flex gap-2 items-center relative">
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleReceiptPhoto}
+            className="hidden"
           />
-          <button type="submit" disabled={!inputText.trim()} className="absolute right-1.5 top-1.5 bottom-1.5 aspect-square bg-teal-600 text-white rounded-full flex items-center justify-center hover:bg-teal-700 disabled:opacity-50 transition-colors">
-            <Send size={16} className="ml-0.5" />
+          <button
+            type="button"
+            disabled={uploadingPhoto}
+            onClick={() => photoInputRef.current?.click()}
+            title={isSv ? 'Skicka kvitto eller foto' : 'Attach receipt or photo'}
+            className="p-2.5 bg-slate-100 text-slate-600 hover:bg-teal-50 hover:text-teal-600 rounded-full transition-colors flex-shrink-0 disabled:opacity-50"
+          >
+            {uploadingPhoto ? <Loader2 size={18} className="animate-spin" /> : <ImageIcon size={18} />}
           </button>
+          <div className="flex-1 relative">
+            <input 
+              type="text" placeholder={isSv ? 'Skriv ett meddelande...' : 'Type a message...'}
+              className="w-full bg-slate-100 border-none rounded-full px-4 py-3 pr-12 text-sm focus:ring-2 focus:ring-teal-500 outline-none"
+              value={inputText} onChange={(e) => setInputText(e.target.value)}
+            />
+            <button type="submit" disabled={!inputText.trim()} className="absolute right-1.5 top-1.5 bottom-1.5 aspect-square bg-teal-600 text-white rounded-full flex items-center justify-center hover:bg-teal-700 disabled:opacity-50 transition-colors">
+              <Send size={16} className="ml-0.5" />
+            </button>
+          </div>
         </form>
       </div>
     </div>
   );
 };
 
-const ProfileView = ({ userData, onSave, onCancel, onDeleteAccount }) => {
+const ProfileView = ({ userData, myHelpCount = 0, onSave, onCancel, onDeleteAccount, onExportData, onOpenLegal, lang = 'en' }) => {
+  const isSv = lang === 'sv';
   const [name, setName] = useState(userData?.name || '');
   const [phone, setPhone] = useState(userData?.phone || '');
   const [address, setAddress] = useState(userData?.address || '');
@@ -404,7 +635,14 @@ const ProfileView = ({ userData, onSave, onCancel, onDeleteAccount }) => {
 
   return (
     <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 animate-in fade-in slide-in-from-bottom-4">
-      <h2 className="text-xl font-bold text-slate-800 mb-6">Edit Profile</h2>
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-xl font-bold text-slate-800">{isSv ? 'Redigera profil' : 'Edit Profile'}</h2>
+        {myHelpCount > 0 && (
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-100">
+            <Award size={14} /> {isSv ? `Hjälpt ${myHelpCount} grannar` : `Helped ${myHelpCount} neighbors`}
+          </span>
+        )}
+      </div>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex justify-center mb-6">
           <div className="relative">
@@ -454,9 +692,23 @@ const ProfileView = ({ userData, onSave, onCancel, onDeleteAccount }) => {
           </button>
         </div>
         
-        <div className="border-t border-slate-100 pt-6 mt-6">
+        <div className="border-t border-slate-100 pt-6 mt-6 space-y-3">
+          <div className="flex items-center justify-center gap-4 text-xs font-semibold text-slate-500 pb-1">
+            <button type="button" onClick={() => onOpenLegal('privacy')} className="hover:text-teal-600 underline flex items-center gap-1">
+              <ShieldCheck size={13} /> Privacy Policy
+            </button>
+            <span className="text-slate-300">•</span>
+            <button type="button" onClick={() => onOpenLegal('terms')} className="hover:text-teal-600 underline flex items-center gap-1">
+              <Scale size={13} /> Terms of Service
+            </button>
+          </div>
+
+          <button type="button" onClick={onExportData} className="w-full py-3 px-4 bg-slate-50 text-slate-700 rounded-xl text-sm font-bold hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 border border-slate-200">
+            <Download size={16} /> Download My Data (GDPR JSON)
+          </button>
+
           <button type="button" onClick={() => {
-            if (window.confirm("Are you sure you want to permanently delete your account and all data? This cannot be undone.")) {
+            if (window.confirm("Are you sure you want to permanently delete your account, requests, and messages? This cannot be undone.")) {
               onDeleteAccount();
             }
           }} className="w-full py-3 px-4 bg-red-50 text-red-600 rounded-xl text-sm font-bold hover:bg-red-100 transition-colors flex items-center justify-center gap-2 border border-red-100">
@@ -468,7 +720,8 @@ const ProfileView = ({ userData, onSave, onCancel, onDeleteAccount }) => {
   );
 };
 
-const AuthAndProfileFlow = ({ onSave, user }) => {
+const AuthAndProfileFlow = ({ onSave, user, lang = 'en', onToggleLang }) => {
+  const isSv = lang === 'sv';
   const [mode, setMode] = useState('landing'); 
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -579,46 +832,14 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
   };
 
   if (showLegal) {
-    return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 z-50">
-        <div className="w-full max-w-lg bg-white rounded-[2rem] shadow-xl p-8 border border-slate-100 overflow-y-auto max-h-[80vh] relative animate-in fade-in slide-in-from-bottom-4">
-          <button onClick={() => setShowLegal(null)} className="absolute top-4 right-4 p-2 bg-slate-100 rounded-full text-slate-600 hover:bg-slate-200 transition-colors">
-            <X size={20} />
-          </button>
-          
-          <h2 className="text-2xl font-black text-slate-800 mb-6">
-            {showLegal === 'privacy' ? 'Privacy Policy' : 'Terms of Service'}
-          </h2>
-          
-          <div className="text-sm text-slate-600 space-y-4 leading-relaxed">
-            {showLegal === 'privacy' ? (
-              <>
-                <p><strong>1. Data Collection:</strong> We collect your name, phone number, exact address, daily commute route, and profile photo. This data is strictly used to match you with relevant neighborly delivery requests.</p>
-                <p><strong>2. Firebase Storage:</strong> Your data is securely stored using Google Firebase. By using this service, you consent to this data processing.</p>
-                <p><strong>3. Right to be Forgotten:</strong> You can permanently delete your account and all associated personal data at any time via the "Delete Account & Data" button in your profile settings.</p>
-                <p><strong>4. Data Minimization:</strong> We only collect what is strictly necessary to facilitate the platform's core neighbor-to-neighbor features.</p>
-              </>
-            ) : (
-              <>
-                <p><strong>1. Non-Commercial Use:</strong> ByaBudet is a community platform for non-profit favors. If you charge delivery fees, you are legally responsible for reporting this as income to Skatteverket.</p>
-                <p><strong>2. Age Restriction:</strong> You must be 18 years or older to create an account and accept delivery responsibilities.</p>
-                <p><strong>3. Illegal Content:</strong> The transport of illicit or illegal goods (such as drugs or stolen items) is strictly prohibited. Users must report suspicious requests immediately.</p>
-                <p><strong>4. Liability:</strong> We are a bulletin board (anslagstavla) connecting neighbors. We are not a transport dispatcher and take no liability for the deliveries themselves or interactions between users.</p>
-              </>
-            )}
-          </div>
-          
-          <button onClick={() => setShowLegal(null)} className="w-full py-4 mt-8 bg-teal-600 text-white rounded-xl font-bold hover:bg-teal-700 transition-colors shadow-md">
-            I understand, go back
-          </button>
-        </div>
-      </div>
-    );
+    return <LegalModal type={showLegal} onClose={() => setShowLegal(null)} lang={lang} />;
   }
 
   if (mode === 'landing' && !user) {
     return (
       <LandingPage
+        lang={lang}
+        onToggleLang={onToggleLang}
         onSignIn={() => {
           setMode('login');
           setErrorMsg('');
@@ -640,17 +861,28 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
     <div className="min-h-screen bg-white flex flex-col justify-center px-6 py-12">
       <div className="w-full max-w-sm mx-auto">
         {(mode === 'login' || mode === 'signup') && (
-          <button
-            type="button"
-            onClick={() => {
-              setMode('landing');
-              setErrorMsg('');
-              setSuccessMsg('');
-            }}
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-teal-600 transition-colors mb-2"
-          >
-            <ArrowLeft size={16} /> Back to Home
-          </button>
+          <div className="flex items-center justify-between mb-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('landing');
+                setErrorMsg('');
+                setSuccessMsg('');
+              }}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-teal-600 transition-colors"
+            >
+              <ArrowLeft size={16} /> {isSv ? 'Tillbaka till startsidan' : 'Back to Home'}
+            </button>
+            {onToggleLang && (
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-slate-600 bg-slate-100 hover:bg-teal-50 hover:text-teal-700 rounded-lg transition-colors flex items-center gap-1"
+              >
+                <Globe size={13} /> {isSv ? 'EN' : 'SV'}
+              </button>
+            )}
+          </div>
         )}
         
         {errorMsg && (
@@ -666,35 +898,37 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
 
         {(mode === 'login' || mode === 'signup') && (
           <div className="animate-in fade-in slide-in-from-bottom-4 pt-4">
-            <div className="w-64 h-64 flex items-center justify-center mb-2 mx-auto">
+            <div className="w-48 h-48 flex items-center justify-center mb-2 mx-auto">
               <img src="/logo.png" alt="ByaBudet Logo" className="w-full h-full object-contain drop-shadow-sm" />
             </div>
             <p className="text-sm font-semibold text-teal-600 text-center mb-6 tracking-wide">
-              Driven by community. Literally.
+              {isSv ? 'Drivs av gemenskap. Bokstavligen.' : 'Driven by community. Literally.'}
             </p>
             <h1 className="text-3xl font-black text-slate-800 mb-3 tracking-tight text-center">
-              {mode === 'login' ? 'Welcome Back' : 'Join ByaBudet'}
+              {mode === 'login'
+                ? (isSv ? 'Välkommen tillbaka' : 'Welcome Back')
+                : (isSv ? 'Gå med i ByaBudet' : 'Join ByaBudet')}
             </h1>
             <p className="text-base text-slate-500 mb-8 leading-relaxed text-center">
               {mode === 'login' 
-                ? 'Log in securely to connect with your neighbors.' 
-                : 'Sign up to connect with neighbors. We require verification to keep the community safe.'}
+                ? (isSv ? 'Logga in säkert för att få kontakt med dina grannar.' : 'Log in securely to connect with your neighbors.')
+                : (isSv ? 'Skapa konto för att koppla upp dig med grannar. Vi verifierar konton för en trygg gemenskap.' : 'Sign up to connect with neighbors. We require verification to keep the community safe.')}
             </p>
             
             <form onSubmit={handleAuthSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Email</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">{isSv ? 'E-post' : 'Email'}</label>
                 <input required type="email" placeholder="neighbor@example.com" className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none text-sm" value={email} onChange={e => setEmail(e.target.value)} />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Password</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">{isSv ? 'Lösenord' : 'Password'}</label>
                 <input required type="password" placeholder="••••••••" className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none text-sm" value={password} onChange={e => setPassword(e.target.value)} />
               </div>
 
               {mode === 'login' && (
                 <div className="flex justify-end">
                   <button type="button" onClick={() => { setMode('forgot'); setErrorMsg(''); setSuccessMsg(''); }} className="text-xs text-teal-600 hover:underline font-semibold">
-                    Forgot Password?
+                    {isSv ? 'Glömt lösenordet?' : 'Forgot Password?'}
                   </button>
                 </div>
               )}
@@ -702,13 +936,27 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
                 <div className="flex items-start gap-2 mt-2">
                   <input type="checkbox" id="terms" required checked={agreedToTerms} onChange={e => setAgreedToTerms(e.target.checked)} className="mt-1" />
                   <label htmlFor="terms" className="text-xs text-slate-500 leading-tight">
-                    I am 18 or older and I agree to the <button type="button" onClick={() => setShowLegal('privacy')} className="text-teal-600 underline hover:text-teal-800">Privacy Policy</button> and <button type="button" onClick={() => setShowLegal('terms')} className="text-teal-600 underline hover:text-teal-800">Terms of Service</button>.
+                    {isSv ? (
+                      <>
+                        Jag är 18 år eller äldre och godkänner{' '}
+                        <button type="button" onClick={() => setShowLegal('privacy')} className="text-teal-600 underline hover:text-teal-800">Integritetspolicyn</button>{' '}
+                        och{' '}
+                        <button type="button" onClick={() => setShowLegal('terms')} className="text-teal-600 underline hover:text-teal-800">Användarvillkoren</button>.
+                      </>
+                    ) : (
+                      <>
+                        I am 18 or older and I agree to the{' '}
+                        <button type="button" onClick={() => setShowLegal('privacy')} className="text-teal-600 underline hover:text-teal-800">Privacy Policy</button>{' '}
+                        and{' '}
+                        <button type="button" onClick={() => setShowLegal('terms')} className="text-teal-600 underline hover:text-teal-800">Terms of Service</button>.
+                      </>
+                    )}
                   </label>
                 </div>
               )}
               
               <button type="submit" disabled={mode === 'signup' && !agreedToTerms} className="w-full py-4 mt-2 bg-teal-600 text-white rounded-xl font-bold hover:bg-teal-700 transition-colors shadow-md shadow-teal-200/50 flex justify-center items-center gap-2 disabled:opacity-50">
-                {mode === 'login' ? 'Sign In' : 'Sign Up'} <ArrowRight size={18} />
+                {mode === 'login' ? (isSv ? 'Logga in' : 'Sign In') : (isSv ? 'Skapa konto' : 'Sign Up')} <ArrowRight size={18} />
               </button>
             </form>
 
@@ -717,7 +965,9 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
                 onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErrorMsg(''); setSuccessMsg(''); }} 
                 className="text-sm text-slate-500 font-bold hover:text-teal-600 transition-all"
               >
-                {mode === 'login' ? "New here? Create an account" : "Already have an account? Sign in"}
+                {mode === 'login'
+                  ? (isSv ? 'Ny här? Skapa ett konto' : 'New here? Create an account')
+                  : (isSv ? 'Har du redan ett konto? Logga in' : 'Already have an account? Sign in')}
               </button>
             </div>
           </div>
@@ -823,17 +1073,32 @@ const AuthAndProfileFlow = ({ onSave, user }) => {
 };
 
 export default function App() {
+  const [lang, setLang] = useState(() => localStorage.getItem('byabudet_lang') || 'en');
+  const isSv = lang === 'sv';
+  const toggleLang = () => {
+    setLang(prev => {
+      const next = prev === 'en' ? 'sv' : 'en';
+      localStorage.setItem('byabudet_lang', next);
+      return next;
+    });
+  };
+
   const [user, setUser] = useState(null);
   const [userData, setUserData] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
   const [requests, setRequests] = useState([]);
+  const [trips, setTrips] = useState([]);
   const [messages, setMessages] = useState({});
   
   const [activeTab, setActiveTab] = useState('feed');
+  const [feedSection, setFeedSection] = useState('requests'); // 'requests' | 'trips'
   const [activeChatId, setActiveChatId] = useState(null);
   const [showNewRequestForm, setShowNewRequestForm] = useState(false);
+  const [showNewTripForm, setShowNewTripForm] = useState(false);
+  const [requestPrefill, setRequestPrefill] = useState(null);
   const [lightboxImage, setLightboxImage] = useState(null);
+  const [appLegalModal, setAppLegalModal] = useState(null);
   
   const [viewMode, setViewMode] = useState('route'); 
   const [activeCategory, setActiveCategory] = useState('All');
@@ -855,20 +1120,25 @@ export default function App() {
   }, [lastViewed]);
 
   // Hardware Back Button Handler for Android
-  const stateRef = useRef({ lightboxImage, activeChatId, showNewRequestForm, activeTab });
+  const stateRef = useRef({ lightboxImage, appLegalModal, activeChatId, showNewRequestForm, showNewTripForm, activeTab });
   useEffect(() => {
-    stateRef.current = { lightboxImage, activeChatId, showNewRequestForm, activeTab };
-  }, [lightboxImage, activeChatId, showNewRequestForm, activeTab]);
+    stateRef.current = { lightboxImage, appLegalModal, activeChatId, showNewRequestForm, showNewTripForm, activeTab };
+  }, [lightboxImage, appLegalModal, activeChatId, showNewRequestForm, showNewTripForm, activeTab]);
 
   useEffect(() => {
     let listener = CapApp.addListener('backButton', () => {
       const state = stateRef.current;
       if (state.lightboxImage) {
         setLightboxImage(null);
+      } else if (state.appLegalModal) {
+        setAppLegalModal(null);
       } else if (state.activeChatId) {
         setActiveChatId(null);
       } else if (state.showNewRequestForm) {
         setShowNewRequestForm(false);
+        setRequestPrefill(null);
+      } else if (state.showNewTripForm) {
+        setShowNewTripForm(false);
       } else if (state.activeTab !== 'feed') {
         setActiveTab('feed');
       } else {
@@ -956,26 +1226,63 @@ export default function App() {
       setRequests(reqData);
     }, (err) => console.error("Requests fetch error:", err));
 
-    const messagesRef = collection(db, 'artifacts', appId, 'public', 'data', 'messages');
-    const unsubMessages = onSnapshot(messagesRef, (snapshot) => {
-      const msgsByReq = {};
-      snapshot.docs.forEach(doc => {
-        const data = { id: doc.id, ...doc.data() };
-        if (!msgsByReq[data.requestId]) msgsByReq[data.requestId] = [];
-        msgsByReq[data.requestId].push(data);
-      });
-      Object.keys(msgsByReq).forEach(reqId => {
-        msgsByReq[reqId].sort((a, b) => a.timestamp - b.timestamp);
-      });
-      setMessages(msgsByReq);
-    }, (err) => console.error("Messages fetch error:", err));
+    const tripsRef = collection(db, 'artifacts', appId, 'public', 'data', 'trips');
+    const unsubTrips = onSnapshot(tripsRef, (snapshot) => {
+      const tripData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      tripData.sort((a, b) => b.createdAt - a.createdAt);
+      setTrips(tripData);
+    }, (err) => console.error("Trips fetch error:", err));
 
     return () => {
       unsubUser();
       unsubRequests();
-      unsubMessages();
+      unsubTrips();
     };
   }, [user]);
+
+  // Privacy-scoped chat subscription: only listen to messages for requests where this user is requester or driver
+  const myRequestIdsKey = user
+    ? requests
+        .filter(r => r.requesterId === user.uid || r.driverId === user.uid)
+        .map(r => r.id)
+        .sort()
+        .join(',')
+    : '';
+
+  useEffect(() => {
+    if (!user || !myRequestIdsKey) {
+      setMessages({});
+      return;
+    }
+
+    const myIds = myRequestIdsKey.split(',');
+    const messagesRef = collection(db, 'artifacts', appId, 'public', 'data', 'messages');
+    const chunkResults = {};
+    const unsubscribers = [];
+
+    for (let i = 0; i < myIds.length; i += 30) {
+      const chunkIdx = i;
+      const chunk = myIds.slice(i, i + 30);
+      const q = query(messagesRef, where('requestId', 'in', chunk));
+      const unsub = onSnapshot(q, (snapshot) => {
+        chunkResults[chunkIdx] = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        const msgsByReq = {};
+        Object.values(chunkResults).flat().forEach(data => {
+          if (!msgsByReq[data.requestId]) msgsByReq[data.requestId] = [];
+          msgsByReq[data.requestId].push(data);
+        });
+        Object.keys(msgsByReq).forEach(reqId => {
+          msgsByReq[reqId].sort((a, b) => a.timestamp - b.timestamp);
+        });
+        setMessages(msgsByReq);
+      }, (err) => console.error("Messages fetch error:", err));
+      unsubscribers.push(unsub);
+    }
+
+    return () => {
+      unsubscribers.forEach(unsub => unsub());
+    };
+  }, [user, myRequestIdsKey]);
 
   const handleSaveProfile = async (profileData) => {
     if (!user) return;
@@ -1001,10 +1308,81 @@ export default function App() {
       requesterPhoto: userData.photoUrl,
       driverId: null,
       driverName: null,
+      driverPhoto: null,
       createdAt: Date.now()
     });
     setShowNewRequestForm(false);
+    setRequestPrefill(null);
     setActiveTab('my_requests');
+  };
+
+  const handleAddTrip = async (tripData) => {
+    if (!user || !userData) return;
+    const tripsRef = collection(db, 'artifacts', appId, 'public', 'data', 'trips');
+    await addDoc(tripsRef, {
+      ...tripData,
+      driverId: user.uid,
+      driverName: userData.name,
+      driverPhoto: userData.photoUrl || '',
+      createdAt: Date.now()
+    });
+    setShowNewTripForm(false);
+    setFeedSection('trips');
+    setActiveTab('feed');
+  };
+
+  const handleDeleteTrip = async (tripId) => {
+    if (!user) return;
+    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'trips', tripId));
+  };
+
+  const handleRequestOnTrip = (trip) => {
+    setRequestPrefill({
+      pickupArea: trip.fromArea,
+      dropoffArea: trip.toArea,
+      note: isSv
+        ? `Förfrågan för ${trip.driverName}s körning (${trip.departureWhen}): `
+        : `For ${trip.driverName}'s drive (${trip.departureWhen}): `
+    });
+    setShowNewTripForm(false);
+    setShowNewRequestForm(true);
+  };
+
+  const handleCancelRequest = async (req) => {
+    if (!user) return;
+    const reqRef = doc(db, 'artifacts', appId, 'public', 'data', 'requests', req.id);
+    if (req.status === 'pending') {
+      await deleteDoc(reqRef);
+    } else {
+      await updateDoc(reqRef, {
+        status: 'cancelled',
+        cancelledAt: Date.now()
+      });
+    }
+    if (activeChatId === req.id) setActiveChatId(null);
+  };
+
+  const handleUnassignRequest = async (reqId) => {
+    if (!user) return;
+    const reqRef = doc(db, 'artifacts', appId, 'public', 'data', 'requests', reqId);
+    await updateDoc(reqRef, {
+      status: 'pending',
+      driverId: null,
+      driverName: null,
+      driverPhoto: null,
+      acceptedAt: null
+    });
+    if (activeChatId === reqId) setActiveChatId(null);
+  };
+
+  const handleThankHelper = async (reqId) => {
+    if (!user) return;
+    const reqRef = doc(db, 'artifacts', appId, 'public', 'data', 'requests', reqId);
+    await updateDoc(reqRef, {
+      thanked: true,
+      confirmedByRequester: true,
+      thankedAt: Date.now()
+    });
   };
 
   const handleAcceptRequest = async (reqId) => {
@@ -1014,6 +1392,7 @@ export default function App() {
       status: "accepted",
       driverId: user.uid,
       driverName: userData.name,
+      driverPhoto: userData.photoUrl || '',
       acceptedAt: Date.now()
     });
     setActiveTab('my_tasks');
@@ -1034,14 +1413,20 @@ export default function App() {
     setLastViewed(prev => ({ ...prev, [reqId]: Date.now() }));
   };
 
-  const handleSendMessage = async (reqId, text) => {
-    if (!user || !text.trim() || !userData) return;
+  const handleSendMessage = async (reqId, text, imageUrl = null) => {
+    if (!user || (!text.trim() && !imageUrl) || !userData) return;
+    const targetReq = requests.find(r => r.id === reqId);
+    const participants = Array.from(
+      new Set([user.uid, targetReq?.requesterId, targetReq?.driverId].filter(Boolean))
+    );
     const messagesRef = collection(db, 'artifacts', appId, 'public', 'data', 'messages');
     await addDoc(messagesRef, {
       requestId: reqId,
       senderId: user.uid,
       senderName: userData.name,
+      participants,
       text: text.trim(),
+      ...(imageUrl ? { imageUrl } : {}),
       timestamp: Date.now()
     });
   };
@@ -1056,25 +1441,74 @@ export default function App() {
     }
   };
 
+  const handleExportData = () => {
+    if (!user) return;
+    const exportPayload = {
+      exportedAt: new Date().toISOString(),
+      profile: userData,
+      myRequests: requests.filter(r => r.requesterId === user.uid),
+      myDeliveries: requests.filter(r => r.driverId === user.uid),
+      myMessages: Object.values(messages).flat().filter(m => m.senderId === user.uid)
+    };
+    const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `byabudet-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleDeleteAccount = async () => {
     if (!user) return;
     try {
+      // 1. Delete requests created by this user
+      const reqsRef = collection(db, 'artifacts', appId, 'public', 'data', 'requests');
+      const myReqSnap = await getDocs(query(reqsRef, where('requesterId', '==', user.uid)));
+      await Promise.all(myReqSnap.docs.map(d => deleteDoc(d.ref)));
+
+      // 2. Scrub / release tasks where this user was driver
+      const driverReqSnap = await getDocs(query(reqsRef, where('driverId', '==', user.uid)));
+      await Promise.all(driverReqSnap.docs.map(d => {
+        const data = d.data();
+        if (data.status === 'accepted') {
+          return updateDoc(d.ref, { status: 'pending', driverId: null, driverName: null, driverPhoto: null, acceptedAt: null });
+        }
+        return updateDoc(d.ref, { driverId: null, driverName: 'Former Neighbor', driverPhoto: null });
+      }));
+
+      // 3. Delete any commuter trips posted by this user
+      const tripsRef = collection(db, 'artifacts', appId, 'public', 'data', 'trips');
+      const myTripsSnap = await getDocs(query(tripsRef, where('driverId', '==', user.uid)));
+      await Promise.all(myTripsSnap.docs.map(d => deleteDoc(d.ref)));
+
+      // 4. Delete messages sent by this user
+      const msgsRef = collection(db, 'artifacts', appId, 'public', 'data', 'messages');
+      const myMsgsSnap = await getDocs(query(msgsRef, where('senderId', '==', user.uid)));
+      await Promise.all(myMsgsSnap.docs.map(d => deleteDoc(d.ref)));
+
+      // 5. Delete profile & Firebase Auth account
       const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'users', user.uid);
       await deleteDoc(userRef);
+      localStorage.removeItem('byabudet_lastViewed');
       await deleteUser(user);
       setUserData(null);
       setUser(null);
       window.location.reload();
     } catch (err) {
       console.error("Error deleting account:", err);
-      alert("Failed to delete account. You may need to log out and log back in first.");
+      alert("Failed to delete account. For security, Firebase requires a recent sign-in — please log out, log back in, and try again.");
     }
   };
 
   const handleReportRequest = async (reqId) => {
     if (!user) return;
     const reqRef = doc(db, 'artifacts', appId, 'public', 'data', 'requests', reqId);
-    await updateDoc(reqRef, { reported: true });
+    await updateDoc(reqRef, {
+      reported: true,
+      reportedBy: user.uid,
+      reportedAt: Date.now()
+    });
   };
 
   if (authLoading) {
@@ -1089,8 +1523,28 @@ export default function App() {
   }
 
   if (!user || !user.emailVerified || !userData) {
-    return <AuthAndProfileFlow onSave={handleSaveProfile} user={user} />;
+    return <AuthAndProfileFlow onSave={handleSaveProfile} user={user} lang={lang} onToggleLang={toggleLang} />;
   }
+
+  const helperCounts = {};
+  requests.forEach(r => {
+    if (r.status === 'delivered' && r.driverId) {
+      helperCounts[r.driverId] = (helperCounts[r.driverId] || 0) + 1;
+    }
+  });
+
+  const isTripOnRoute = (trip) => {
+    if (!userData) return true;
+    const getKeywords = (str) => (str || '').toLowerCase().split(/[\s,]+/).filter(w => w.length > 2);
+    const userHubs = [
+      ...getKeywords(userData.address),
+      ...getKeywords(userData.commuteFrom),
+      ...getKeywords(userData.commuteTo)
+    ];
+    if (userHubs.length === 0) return true;
+    const tripText = `${trip.fromArea || ''} ${trip.toArea || ''}`.toLowerCase();
+    return userHubs.some(word => tripText.includes(word));
+  };
 
   const isRequestOnRoute = (req) => {
     if (!userData) return true;
@@ -1119,6 +1573,7 @@ export default function App() {
   const pendingCommunityFeed = requests.filter(r => r.status === 'pending' && r.requesterId !== user?.uid && !r.reported);
   const myRequestsList = requests.filter(r => r.requesterId === user?.uid);
   const myDeliveriesList = requests.filter(r => r.driverId === user?.uid);
+  const activeTripsList = viewMode === 'route' ? trips.filter(isTripOnRoute) : trips;
 
   const hasUnreadMsg = (reqId) => {
     const chatMsgs = messages[reqId] || [];
@@ -1139,8 +1594,8 @@ export default function App() {
     activeList = myDeliveriesList;
   } else if (activeTab === 'messages') {
     activeList = [...myRequestsList, ...myDeliveriesList].sort((a, b) => {
-      const aTime = messages[a.id]?.[messages[a.id].length - 1]?.timestamp?.seconds || 0;
-      const bTime = messages[b.id]?.[messages[b.id].length - 1]?.timestamp?.seconds || 0;
+      const aTime = messages[a.id]?.[messages[a.id].length - 1]?.timestamp || 0;
+      const bTime = messages[b.id]?.[messages[b.id].length - 1]?.timestamp || 0;
       return bTime - aTime;
     });
   }
@@ -1173,11 +1628,19 @@ export default function App() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-             <button onClick={handleLogout} className="text-slate-400 hover:text-slate-600 transition-colors" title="Log Out">
+          <div className="flex items-center gap-2.5">
+             <button
+               type="button"
+               onClick={toggleLang}
+               className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-600 hover:text-teal-700 text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1 transition-colors"
+               title={isSv ? 'Switch to English' : 'Byt till Svenska'}
+             >
+               <Globe size={12} /> {lang.toUpperCase()}
+             </button>
+             <button onClick={handleLogout} className="text-slate-400 hover:text-slate-600 transition-colors" title={isSv ? 'Logga ut' : 'Log Out'}>
                <LogOut size={18} />
              </button>
-             <button onClick={() => {setActiveTab('profile'); setShowNewRequestForm(false); setActiveChatId(null);}} className="h-9 w-9 bg-slate-100 rounded-full overflow-hidden border border-slate-200 flex items-center justify-center hover:ring-2 hover:ring-teal-500 transition-all cursor-pointer">
+             <button onClick={() => {setActiveTab('profile'); setShowNewRequestForm(false); setShowNewTripForm(false); setActiveChatId(null);}} className="h-9 w-9 bg-slate-100 rounded-full overflow-hidden border border-slate-200 flex items-center justify-center hover:ring-2 hover:ring-teal-500 transition-all cursor-pointer">
                {userData?.photoUrl ? (
                  <img src={userData.photoUrl} alt="Profile" className="w-full h-full object-cover" />
                ) : (
@@ -1190,64 +1653,95 @@ export default function App() {
         {!activeChatId && activeTab !== 'profile' && (
           <div className="bg-white px-4 pt-4 border-b border-slate-200 shadow-sm z-30 overflow-x-auto hide-scrollbar">
             <div className="flex gap-5 min-w-max">
-              <button onClick={() => {setActiveTab('feed'); setShowNewRequestForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'feed' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                Dashboard
+              <button onClick={() => {setActiveTab('feed'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'feed' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                {isSv ? 'Översikt' : 'Dashboard'}
               </button>
-              <button onClick={() => {setActiveTab('my_requests'); setShowNewRequestForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_requests' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                My Requests
+              <button onClick={() => {setActiveTab('my_requests'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_requests' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                {isSv ? 'Mina önskemål' : 'My Requests'}
               </button>
-              <button onClick={() => {setActiveTab('my_tasks'); setShowNewRequestForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_tasks' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                Deliveries
+              <button onClick={() => {setActiveTab('my_tasks'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'my_tasks' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                {isSv ? 'Leveranser' : 'Deliveries'}
               </button>
-              <button onClick={() => {setActiveTab('messages'); setShowNewRequestForm(false);}} className={`relative pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'messages' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                Messages
+              <button onClick={() => {setActiveTab('messages'); setShowNewRequestForm(false); setShowNewTripForm(false);}} className={`relative pb-3 text-sm font-bold border-b-2 transition-colors ${activeTab === 'messages' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                {isSv ? 'Meddelanden' : 'Messages'}
                 {([...myRequestsList, ...myDeliveriesList].some(r => hasUnreadMsg(r.id))) && <span className="absolute top-0 -right-2 h-2 w-2 rounded-full bg-red-500"></span>}
               </button>
             </div>
           </div>
         )}
 
-        {!activeChatId && activeTab === 'feed' && !showNewRequestForm && (
-          <div className="bg-white px-4 py-3 border-b border-slate-200 z-20">
-            <div className="flex bg-slate-100 p-1 rounded-xl mb-4">
+        {!activeChatId && activeTab === 'feed' && !showNewRequestForm && !showNewTripForm && (
+          <div className="bg-white px-4 py-3 border-b border-slate-200 z-20 space-y-3">
+            <div className="flex bg-slate-100 p-1 rounded-xl">
+              <button
+                onClick={() => setFeedSection('requests')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'requests' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              >
+                <HeartHandshake size={14} /> {isSv ? 'Behöver hjälp' : 'Favors Needed'}
+              </button>
+              <button
+                onClick={() => setFeedSection('trips')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${feedSection === 'trips' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              >
+                <Car size={14} /> {isSv ? 'Grannar som kör' : 'Neighbors Driving'}
+                {activeTripsList.length > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 bg-emerald-100 text-emerald-700 rounded-full text-[10px]">
+                    {activeTripsList.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div className="flex bg-slate-100 p-1 rounded-xl">
               <button 
                 onClick={() => setViewMode('route')}
                 className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'route' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
               >
-                <Route size={14} /> My Route
+                <Route size={14} /> {isSv ? 'Min rutt' : 'My Route'}
               </button>
               <button 
                 onClick={() => setViewMode('all')}
                 className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-all ${viewMode === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
               >
-                <MapPin size={14} /> All Region
+                <MapPin size={14} /> {isSv ? 'Hela regionen' : 'All Region'}
               </button>
             </div>
 
-            <div className="flex overflow-x-auto gap-2 pb-2 scrollbar-hide -mx-4 px-4 snap-x">
-              {CATEGORIES.map(cat => {
-                const Icon = cat.icon;
-                const isActive = activeCategory === cat.id;
-                return (
-                  <button 
-                    key={cat.id}
-                    onClick={() => setActiveCategory(cat.id)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-full border whitespace-nowrap text-xs font-semibold transition-colors snap-start ${
-                      isActive ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
-                    }`}
-                  >
-                    <Icon size={14} className={isActive ? 'text-teal-200' : 'text-slate-400'} />
-                    {cat.label}
-                  </button>
-                )
-              })}
-            </div>
+            {feedSection === 'requests' && (
+              <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-hide -mx-4 px-4 snap-x">
+                {CATEGORIES.map(cat => {
+                  const Icon = cat.icon;
+                  const isActive = activeCategory === cat.id;
+                  return (
+                    <button 
+                      key={cat.id}
+                      onClick={() => setActiveCategory(cat.id)}
+                      className={`flex items-center gap-2 px-3 py-2 rounded-full border whitespace-nowrap text-xs font-semibold transition-colors snap-start ${
+                        isActive ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
+                      }`}
+                    >
+                      <Icon size={14} className={isActive ? 'text-teal-200' : 'text-slate-400'} />
+                      {cat.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
 
         <main className="flex-1 p-4 overflow-y-auto bg-slate-50/50">
           {activeTab === 'profile' ? (
-            <ProfileView userData={userData} onSave={handleSaveProfile} onCancel={() => setActiveTab('feed')} onDeleteAccount={handleDeleteAccount} />
+            <ProfileView
+              userData={userData}
+              myHelpCount={helperCounts[user?.uid] || 0}
+              onSave={handleSaveProfile}
+              onCancel={() => setActiveTab('feed')}
+              onDeleteAccount={handleDeleteAccount}
+              onExportData={handleExportData}
+              onOpenLegal={(type) => setAppLegalModal(type)}
+              lang={lang}
+            />
           ) : activeChatId ? (
             <ChatView 
               req={requests.find(r => r.id === activeChatId)}
@@ -1255,73 +1749,132 @@ export default function App() {
               user={user}
               onBack={() => setActiveChatId(null)}
               onSend={handleSendMessage}
+              onPhotoClick={setLightboxImage}
+              lang={lang}
             />
           ) : (
             <div className="space-y-4">
               
-              {activeTab === 'feed' && !showNewRequestForm && (
+              {activeTab === 'feed' && !showNewRequestForm && !showNewTripForm && (
                 <div className="flex gap-2 mb-2">
-                  <button onClick={() => setShowNewRequestForm(true)} className="flex-1 flex items-center justify-center gap-2 bg-teal-600 text-white px-4 py-3.5 rounded-2xl text-sm font-bold hover:bg-teal-700 transition-all shadow-sm">
-                    <PlusCircle size={18} /> Make Request
+                  <button onClick={() => { setRequestPrefill(null); setShowNewRequestForm(true); }} className="flex-1 flex items-center justify-center gap-1.5 bg-teal-600 text-white px-3 py-3.5 rounded-2xl text-xs sm:text-sm font-bold hover:bg-teal-700 transition-all shadow-sm">
+                    <PlusCircle size={17} /> {isSv ? 'Be om hjälp' : 'Make Request'}
+                  </button>
+                  <button onClick={() => setShowNewTripForm(true)} className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 text-white px-3 py-3.5 rounded-2xl text-xs sm:text-sm font-bold hover:bg-emerald-700 transition-all shadow-sm">
+                    <Car size={17} /> {isSv ? 'Jag kör snart' : "I'm Driving"}
                   </button>
                 </div>
               )}
               {activeTab === 'my_requests' && !showNewRequestForm && (
-                <button onClick={() => setShowNewRequestForm(true)} className="w-full flex items-center justify-center gap-2 bg-teal-600 text-white px-4 py-3.5 rounded-2xl text-sm font-bold hover:bg-teal-700 transition-all shadow-sm mb-2">
-                  <PlusCircle size={18} /> New Request
+                <button onClick={() => { setRequestPrefill(null); setShowNewRequestForm(true); }} className="w-full flex items-center justify-center gap-2 bg-teal-600 text-white px-4 py-3.5 rounded-2xl text-sm font-bold hover:bg-teal-700 transition-all shadow-sm mb-2">
+                  <PlusCircle size={18} /> {isSv ? 'Ny förfrågan' : 'New Request'}
                 </button>
               )}
 
               {showNewRequestForm && (
-                <RequestForm onSubmit={handleAddRequest} onCancel={() => setShowNewRequestForm(false)} userHome={userData?.address} />
+                <RequestForm
+                  onSubmit={handleAddRequest}
+                  onCancel={() => { setShowNewRequestForm(false); setRequestPrefill(null); }}
+                  userHome={userData?.address}
+                  prefill={requestPrefill}
+                  lang={lang}
+                />
               )}
 
-              {!showNewRequestForm && activeList.length === 0 && (
-                <div className="text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 mt-4">
-                  <div className="bg-slate-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3">
-                    {activeTab === 'feed' ? <Route size={24} className="text-teal-300" /> : 
-                     activeTab === 'my_requests' ? <Package size={24} className="text-teal-300" /> : 
-                     activeTab === 'messages' ? <MessageCircle size={24} className="text-teal-300" /> :
-                     <Car size={24} className="text-teal-300" />}
+              {showNewTripForm && (
+                <TripForm
+                  onSubmit={handleAddTrip}
+                  onCancel={() => setShowNewTripForm(false)}
+                  defaultFrom={userData?.commuteFrom || ''}
+                  defaultTo={userData?.commuteTo || ''}
+                  lang={lang}
+                />
+              )}
+
+              {activeTab === 'feed' && feedSection === 'trips' && !showNewRequestForm && !showNewTripForm ? (
+                activeTripsList.length === 0 ? (
+                  <div className="text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 mt-4">
+                    <div className="bg-emerald-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3">
+                      <Car size={24} className="text-emerald-400" />
+                    </div>
+                    <p className="font-medium text-slate-600 mb-1">
+                      {isSv ? 'Inga planerade resor just nu.' : 'No upcoming drives posted yet.'}
+                    </p>
+                    <p className="text-sm">
+                      {isSv
+                        ? 'Ska du köra in till stan? Tryck på ”Jag kör snart” så kan grannar be om hjälp!'
+                        : 'Heading into town soon? Tap "I\'m Driving" so neighbors can ask for a favor!'}
+                    </p>
                   </div>
-                  <p className="font-medium text-slate-600 mb-1">
-                    {activeTab === 'feed' && viewMode === 'route' ? 'Nothing on your route.' : 
-                     activeTab === 'feed' && viewMode === 'all' ? 'No active requests in this category.' :
-                     activeTab === 'my_requests' ? 'No active requests.' : 
-                     activeTab === 'messages' ? 'No messages yet.' :
-                     "You haven't accepted any tasks."}
-                  </p>
-                  <p className="text-sm">
-                    {activeTab === 'feed' && viewMode === 'route' ? 'Try checking "All Region" or change filters.' : ''}
-                  </p>
-                </div>
-              )}
-
-              {activeList.map(req => (
-                activeTab === 'messages' ? (
-                  <MessageThreadCard 
-                    key={req.id}
-                    req={req}
-                    user={user}
-                    lastMsg={messages[req.id]?.[messages[req.id].length - 1]}
-                    hasUnread={hasUnreadMsg(req.id)}
-                    onClick={openChat}
-                    onPhotoClick={setLightboxImage}
-                  />
                 ) : (
-                  <RequestCard 
-                    key={req.id} 
-                    req={req} 
-                    user={user}
-                    onAccept={handleAcceptRequest}
-                    onChat={openChat}
-                    onDeliver={handleMarkDelivered}
-                    onReport={handleReportRequest}
-                    hasUnread={hasUnreadMsg(req.id)}
-                    onPhotoClick={setLightboxImage}
-                  />
+                  activeTripsList.map(trip => (
+                    <TripCard
+                      key={trip.id}
+                      trip={trip}
+                      user={user}
+                      helperCount={helperCounts[trip.driverId] || 0}
+                      onRequestOnTrip={handleRequestOnTrip}
+                      onDeleteTrip={handleDeleteTrip}
+                      onPhotoClick={setLightboxImage}
+                      lang={lang}
+                    />
+                  ))
                 )
-              ))}
+              ) : (
+                <>
+                  {!showNewRequestForm && !showNewTripForm && activeList.length === 0 && (
+                    <div className="text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 mt-4">
+                      <div className="bg-slate-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3">
+                        {activeTab === 'feed' ? <Route size={24} className="text-teal-300" /> : 
+                         activeTab === 'my_requests' ? <Package size={24} className="text-teal-300" /> : 
+                         activeTab === 'messages' ? <MessageCircle size={24} className="text-teal-300" /> :
+                         <Car size={24} className="text-teal-300" />}
+                      </div>
+                      <p className="font-medium text-slate-600 mb-1">
+                        {activeTab === 'feed' && viewMode === 'route' ? (isSv ? 'Inget längs din rutt.' : 'Nothing on your route.') : 
+                         activeTab === 'feed' && viewMode === 'all' ? (isSv ? 'Inga aktiva önskemål i denna kategori.' : 'No active requests in this category.') :
+                         activeTab === 'my_requests' ? (isSv ? 'Inga aktiva förfrågningar.' : 'No active requests.') : 
+                         activeTab === 'messages' ? (isSv ? 'Inga meddelanden än.' : 'No messages yet.') :
+                         (isSv ? 'Du har inte accepterat några uppdrag än.' : "You haven't accepted any tasks.")}
+                      </p>
+                      <p className="text-sm">
+                        {activeTab === 'feed' && viewMode === 'route' ? (isSv ? 'Prova att kolla ”Hela regionen” eller ändra filter.' : 'Try checking "All Region" or change filters.') : ''}
+                      </p>
+                    </div>
+                  )}
+
+                  {!showNewRequestForm && !showNewTripForm && activeList.map(req => (
+                    activeTab === 'messages' ? (
+                      <MessageThreadCard 
+                        key={req.id}
+                        req={req}
+                        user={user}
+                        lastMsg={messages[req.id]?.[messages[req.id].length - 1]}
+                        hasUnread={hasUnreadMsg(req.id)}
+                        onClick={openChat}
+                        onPhotoClick={setLightboxImage}
+                      />
+                    ) : (
+                      <RequestCard 
+                        key={req.id} 
+                        req={req} 
+                        user={user}
+                        helperCounts={helperCounts}
+                        onAccept={handleAcceptRequest}
+                        onChat={openChat}
+                        onDeliver={handleMarkDelivered}
+                        onCancelRequest={handleCancelRequest}
+                        onUnassign={handleUnassignRequest}
+                        onThankHelper={handleThankHelper}
+                        onReport={handleReportRequest}
+                        hasUnread={hasUnreadMsg(req.id)}
+                        onPhotoClick={setLightboxImage}
+                        lang={lang}
+                      />
+                    )
+                  ))}
+                </>
+              )}
 
               {/* Impact Counter */}
               {activeTab === 'feed' && !showNewRequestForm && (
@@ -1344,6 +1897,7 @@ export default function App() {
         </main>
       </div>
       <ImageLightbox imageUrl={lightboxImage} onClose={() => setLightboxImage(null)} />
+      <LegalModal type={appLegalModal} onClose={() => setAppLegalModal(null)} lang={lang} />
     </div>
   );
 }
